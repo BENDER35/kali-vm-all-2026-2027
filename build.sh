@@ -61,6 +61,12 @@ DEFAULT_COMPRESS="false"   # compress after build
 DEFAULT_COMPRESS_FORMAT="zip"   # zip, 7z, rar
 DEFAULT_FLATPAK="false"
 DEFAULT_SNAP="false"
+DEFAULT_INTERACTIVE="false"
+DEFAULT_JSON_LOG="false"
+DEFAULT_HEALTH_CHECK="false"
+DEFAULT_CONFIG_FILE="config.yaml"
+DEFAULT_DRY_RUN="false"
+SCRIPT_VERSION="1.0.0"
 
 ARCH="${ARCH:-$DEFAULT_ARCH}"
 BRANCH="${BRANCH:-$DEFAULT_BRANCH}"
@@ -94,6 +100,11 @@ USERPASS="${USERPASS:-$DEFAULT_USERPASS}"
 VARIANT="${VARIANT:-$DEFAULT_VARIANT}"
 VERSION="${VERSION:-}"   # Its default value depends on ${BRANCH}  See: default_version()
 ZIP="${ZIP:-$DEFAULT_ZIP}"
+INTERACTIVE="${INTERACTIVE:-$DEFAULT_INTERACTIVE}"
+JSON_LOG="${JSON_LOG:-$DEFAULT_JSON_LOG}"
+HEALTH_CHECK="${HEALTH_CHECK:-$DEFAULT_HEALTH_CHECK}"
+CONFIG_FILE="${CONFIG_FILE:-$DEFAULT_CONFIG_FILE}"
+DRY_RUN="${DRY_RUN:-$DEFAULT_DRY_RUN}"
 
 ## Apt caching proxies to auto-detect
 KNOWN_CACHING_PROXIES="\
@@ -102,14 +113,14 @@ KNOWN_CACHING_PROXIES="\
 DETECTED_CACHING_PROXY=
 
 ## Supported values
-SUPPORTED_ARCHITECTURES="amd64"
+SUPPORTED_ARCHITECTURES="amd64 arm64 i386"
 SUPPORTED_BRANCHES="kali-rolling kali-dev kali-last-snapshot"
 SUPPORTED_DESKTOPS="xfce e17 gnome i3 kde lxde mate none all"
 SUPPORTED_SWAP="partition file none"
 SUPPORTED_FORMATS="hyperv ova ovf qemu raw vagrant virtualbox vmware"
 SUPPORTED_TOOLSETS="default everything headless large none"
 SUPPORTED_VARIANTS="generic hyperv qemu rootfs virtualbox vmware"
-SUPPORTED_DISTROS="kali debian ubuntu"
+SUPPORTED_DISTROS="kali debian ubuntu all"
 
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
@@ -143,6 +154,12 @@ Build options:
   -f, --compress-format FORMAT Compress format: zip, 7z, rar (default: zip)
   --flatpak                    Install flatpak packages inside the VM (default: false)
   --snap                       Install snap packages inside the VM (default: false)
+  --interactive                Prompt for missing values instead of failing (default: false)
+  --json-log                   Write build log in JSON format (default: false)
+  --health-check             Validate built VM integrity after build (default: false)
+  --config FILE              Read additional config file (YAML format) (default: config.yaml)
+  --dry-run                  Show resolved configuration and exit without building
+  -V, --script-version       Show script version and exit
   -h, --help                   Show this help and exit
 
 ${PROJECT} options:
@@ -161,7 +178,7 @@ ${PROJECT} options:
   -U, --userpass USERPASS      Username and password, separated by a colon (default: $( b "${DEFAULT_USERPASS}" ))
   -Z, --timezone TIMEZONE      Set timezone (default: $( b "${DEFAULT_TIMEZONE}" ))
   -e, --distro DISTRO        Distro family to build (default: $( b "${DEFAULT_DISTRO}" ))
-                                Supported: kali, debian, ubuntu
+                                Supported: kali, debian, ubuntu, all
   -g, --flavor FLAVOR        Ubuntu flavor to build (default: desktop)
                                 Supported: desktop, kubuntu, xubuntu, lubuntu, ubuntu-gnome, ubuntu-mate, all
 
@@ -234,9 +251,14 @@ fail()  { echo "ERROR: ${*}" 1>&2; exit 1; }
 ## debug <msg> - print DEBUG-prefixed message to stderr
 debug() { [ -n "${DEBUG}" ] && echo "DEBUG: ${*}" 1>&2; return 0; }
 
-## require_arg <flag> <value> - fail if value is empty
+## require_arg <flag> <value> - fail if value is empty; if --interactive and stdin is a TTY, prompt for it
 require_arg() {
-  [ -n "${2:-}" ] || fail "Option ${1} requires an argument";
+  local _flag="${1}" _val="${2:-}"
+  if [ -z "${_val}" ] && [ "${INTERACTIVE}" = "true" ] && [ -t 0 ]; then
+    read -r -p "Enter value for ${_flag}: " _val || fail "User cancelled input for ${_flag}"
+  fi
+  [ -n "${_val}" ] || fail "Option ${_flag} requires an argument";
+  printf '%s' "${_val}"
 }
 
 ## fail_invalid <flag> <value> [extra...] - fail with "Invalid value 'X' for option Y (...)"
@@ -568,6 +590,121 @@ valid_keyboard() {
 
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
+## load_config <file> - read simple key: value / key=value lines from a config file
+##   Lines starting with # are comments; blank lines are skipped.
+##   Quotes around values are stripped.
+load_config() {
+  local _file="${1:-}" _key _val _required="${2:-false}"
+  [ -n "${_file}" ] || return 0
+  if [ ! -f "${_file}" ]; then
+    [ "${_required}" = "true" ] && fail_invalid --config "${_file}" "config file not found"
+    return 0
+  fi
+  while IFS= read -r _line || [ -n "${_line}" ]; do
+    ## Strip comments and trim whitespace
+    _line="${_line%%#*}"
+    _line="${_line#"${_line%%[![:space:]]*}"}"
+    _line="${_line%"${_line##*[![:space:]]}"}"
+    [ -n "${_line}" ] || continue
+    ## Parse "key: value" or "key=value"
+    if [[ "${_line}" =~ ^([a-zA-Z_][a-zA-Z0-9_]*)[:=][[:space:]]*(.*)$ ]]; then
+      _key="${BASH_REMATCH[1]}"
+      _val="${BASH_REMATCH[2]}"
+      ## Strip surrounding quotes
+      _val="${_val#\"}"; _val="${_val%\"}"
+      _val="${_val#\'}"; _val="${_val%\'}"
+      case "${_key}" in
+        ARCH|BRANCH|DESKTOP|KALI_HOSTNAME|KEYBOARD|LOCALE|BUILD_MIRROR|OUT_DIR|PACKAGES|ROOTFS|SCRATCHSIZE|SIZE|SWAP|TOOLSET|USERPASS|TIMEZONE|VARIANT|VERSION|FLAVOR|DISTRO|FORMAT|MEMORY|COMPRESS|COMPRESS_FORMAT|FLATPAK|SNAP|ZIP|KEEP|DEBUG|HOST_ARCH)
+          declare -g "${_key}=${_val}"
+          ;;
+        *)
+          warn "Ignoring unknown config key: ${_key}"
+          ;;
+      esac
+    fi
+  done < "${_file}"
+}
+
+## json_escape <string> - escape a string for safe inclusion in a JSON string value
+json_escape() {
+  local _s="${1:-}"
+  _s="${_s//\\/\\\\}"
+  _s="${_s//\"/\\\"}"
+  _s="${_s//$'\n'/\\n}"
+  _s="${_s//$'\r'/\\r}"
+  _s="${_s//$'\t'/\\t}"
+  printf '%s' "${_s}"
+}
+
+## log_json <message> - write a JSON log line to the build log (if JSON_LOG is true)
+log_json() {
+  [ "${JSON_LOG}" = "true" ] || return 0
+  local _msg="${1:-}" _level="${2:-info}" _ts
+  _ts="$( date -u +'%Y-%m-%dT%H:%M:%SZ' )"
+  printf '{"timestamp":%s,"level":%s,"project":%s,"message":%s}\n' \
+    "$( json_escape "${_ts}" )" "$( json_escape "${_level}" )" \
+    "$( json_escape "${PROJECT}" )" "$( json_escape "${_msg}" )"
+}
+
+## health_check - validate the built VM artifacts in ${OUT_DIR}
+##   Checks that expected files exist and checksums match the .sha512sum files
+health_check() {
+  [ "${HEALTH_CHECK}" = "true" ] || return 0
+  local _f _bad=0
+  point "Running health checks on build artifacts..."
+  log_json "Starting health checks" "info"
+  while IFS= read -r -d '' _f; do
+    _f="${_f#./}"
+    if [ ! -f "${OUT_DIR}/${_f}" ]; then
+      point "MISSING artifact: ${_f}"
+      log_json "missing artifact ${_f}" "error"
+      _bad=1
+      continue
+    fi
+    if [ ! -f "${OUT_DIR}/${_f}.sha512sum" ]; then
+      point "MISSING checksum: ${_f}.sha512sum"
+      log_json "missing checksum ${_f}.sha512sum" "error"
+      _bad=1
+      continue
+    fi
+    if ( cd "${OUT_DIR}" && sha512sum -c "${_f}.sha512sum" >/dev/null 2>&1 ); then
+      log_json "checksum OK: ${_f}" "info"
+    else
+      point "CHECKSUM MISMATCH: ${_f}"
+      log_json "checksum mismatch ${_f}" "error"
+      _bad=1
+    fi
+  done < <( find "${OUT_DIR}/" -maxdepth 1 -type f -name "${OUT_FILENAME}*" ! -name '*.log' ! -name '*.sha512sum' -print0 )
+  if [ "${_bad}" -eq 0 ]; then
+    point "All health checks passed"
+    log_json "health checks passed" "info"
+  else
+    fail "Health check failures found"
+  fi
+}
+
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+
+## Pre-scan for --config so config can be loaded before full arg parsing (CLI still overrides)
+_cli_config=""
+for (( _i=1; _i <= $#; _i++ )); do
+  _arg="${!_i}"
+  case "${_arg}" in
+    --config=*) _cli_config="${_arg#*=}"; break ;;
+    --config)
+      _j=$((_i+1))
+      [ "${_j}" -le $# ] && _cli_config="${!_j}"
+      break ;;
+  esac
+done
+if [ -n "${_cli_config}" ]; then
+  CONFIG_FILE="${_cli_config}"
+  load_config "${CONFIG_FILE}" "true"
+elif [ -n "${CONFIG_FILE}" ] && [ -f "${CONFIG_FILE}" ]; then
+  load_config "${CONFIG_FILE}" "false"
+fi
+unset _cli_config _arg _j _i
+
 #
 ## Parse & validate arguments
 #
@@ -587,39 +724,79 @@ while [ "${#}" -gt 0 ]; do
   esac
 
   case "${1}" in
-    -a|--arch)             require_arg "${1}" "${2:-}"; ARCH="${2}";                 shift 2 ;;
-    -b|--branch)           require_arg "${1}" "${2:-}"; BRANCH="${2}";               shift 2 ;;
-    -D|--desktop)          require_arg "${1}" "${2:-}"; DESKTOP="${2}";              shift 2 ;;
-    -f|--format)           require_arg "${1}" "${2:-}"; FORMAT="${2}";               shift 2 ;;
+    -a|--arch)             ARCH="$( require_arg "${1}" "${2:-}" )";                 shift 2 ;;
+    -b|--branch)           BRANCH="$( require_arg "${1}" "${2:-}" )";               shift 2 ;;
+    -D|--desktop)          DESKTOP="$( require_arg "${1}" "${2:-}" )";              shift 2 ;;
+    -f|--format)           FORMAT="$( require_arg "${1}" "${2:-}" )";               shift 2 ;;
     -h|--help)             display_help ;;
-    -H|--hostname)         require_arg "${1}" "${2:-}"; KALI_HOSTNAME="${2}";        shift 2 ;;
+    -H|--hostname)         KALI_HOSTNAME="$( require_arg "${1}" "${2:-}" )";        shift 2 ;;
     -k|--keep)             KEEP=true;                                                shift ;;
-    -K|--keyboard)         require_arg "${1}" "${2:-}"; KEYBOARD="${2}";             shift 2 ;;
-    -L|--locale)           require_arg "${1}" "${2:-}"; LOCALE="${2}";               shift 2 ;;
-    -m|--mirror)           require_arg "${1}" "${2:-}"; BUILD_MIRROR="${2}";         shift 2 ;;
-    -o|--output)           require_arg "${1}" "${2:-}"; OUT_DIR="${2}";              shift 2 ;;
+    -K|--keyboard)         KEYBOARD="$( require_arg "${1}" "${2:-}" )";             shift 2 ;;
+    -L|--locale)           LOCALE="$( require_arg "${1}" "${2:-}" )";               shift 2 ;;
+    -m|--mirror)           BUILD_MIRROR="$( require_arg "${1}" "${2:-}" )";         shift 2 ;;
+    -o|--output)           OUT_DIR="$( require_arg "${1}" "${2:-}" )";              shift 2 ;;
     -P|--packages)         require_arg "${1}" "${2:-}"; PACKAGES="${PACKAGES} ${2}"; shift 2 ;;
-    -r|--rootfs)           require_arg "${1}" "${2:-}"; ROOTFS="${2}";               shift 2 ;;
-    -s|--size)             require_arg "${1}" "${2:-}"; SIZE="${2}";                 shift 2 ;;
-    -S|--swap)             require_arg "${1}" "${2:-}"; SWAP="${2}";                 shift 2 ;;
-    -T|--toolset)          require_arg "${1}" "${2:-}"; TOOLSET="${2}";              shift 2 ;;
-    -U|--userpass)         require_arg "${1}" "${2:-}"; USERPASS="${2}";             shift 2 ;;
-    -v|--variant)          require_arg "${1}" "${2:-}"; VARIANT="${2}";              shift 2 ;;
-    -x|--version)          require_arg "${1}" "${2:-}"; VERSION="${2}";              shift 2 ;;
-    -Z|--timezone)         require_arg "${1}" "${2:-}"; TIMEZONE="${2}";             shift 2 ;;
+    -r|--rootfs)           ROOTFS="$( require_arg "${1}" "${2:-}" )";               shift 2 ;;
+    -s|--size)             SIZE="$( require_arg "${1}" "${2:-}" )";                 shift 2 ;;
+    -S|--swap)             SWAP="$( require_arg "${1}" "${2:-}" )";                 shift 2 ;;
+    -T|--toolset)          TOOLSET="$( require_arg "${1}" "${2:-}" )";              shift 2 ;;
+    -U|--userpass)         USERPASS="$( require_arg "${1}" "${2:-}" )";             shift 2 ;;
+    -v|--variant)          VARIANT="$( require_arg "${1}" "${2:-}" )";              shift 2 ;;
+    -x|--version)          VERSION="$( require_arg "${1}" "${2:-}" )";              shift 2 ;;
+    -Z|--timezone)         TIMEZONE="$( require_arg "${1}" "${2:-}" )";             shift 2 ;;
     -z|--zip)              ZIP=true;                                                 shift ;;
     -c|--compress)           COMPRESS=true;                                            shift ;;
-    -f|--compress-format)    require_arg "${1}" "${2:-}"; COMPRESS_FORMAT="${2}";      shift 2 ;;
+    -f|--compress-format)    COMPRESS_FORMAT="$( require_arg "${1}" "${2:-}" )";      shift 2 ;;
     --flatpak)               FLATPAK=true;                                             shift ;;
     --snap)                  SNAP=true;                                                shift ;;
-    -e|--distro)             require_arg "${1}" "${2:-}"; DISTRO="${2}";               shift 2 ;;
-    -g|--flavor)             require_arg "${1}" "${2:-}"; FLAVOR="${2}";               shift 2 ;;
+    -e|--distro)             DISTRO="$( require_arg "${1}" "${2:-}" )";               shift 2 ;;
+    -g|--flavor)             FLAVOR="$( require_arg "${1}" "${2:-}" )";               shift 2 ;;
+    --sync)                  SYNC=true;                                                shift ;;
+    --package)               PACKAGE=true;                                             shift ;;
+    --interactive)           INTERACTIVE=true;                                         shift ;;
+    --json-log)              JSON_LOG=true;                                            shift ;;
+    --health-check)          HEALTH_CHECK=true;                                        shift ;;
+    --config)                CONFIG_FILE="$( require_arg "${1}" "${2:-}" )"; shift 2 ;;
+    --dry-run)               DRY_RUN=true;                                             shift ;;
+    -V|--script-version)     echo "kali-vm build.sh ${SCRIPT_VERSION}"; exit 0 ;;
     --)                    shift; _debos_args=("${@}"); break ;;
     *)                     fail "Unknown option: ${1}" ;;
   esac
 done
 set -- "${_debos_args[@]}"
 unset _debos_args
+
+## Set default distro if not specified
+DISTRO="${DISTRO:-$DEFAULT_DISTRO}"
+
+## Set default flavor if not specified
+FLAVOR="${FLAVOR:-desktop}"
+
+## Set default flatpak/snap if not specified
+FLATPAK="${FLATPAK:-false}"
+SNAP="${SNAP:-false}"
+
+## Defaults for action flags
+SYNC="${SYNC:-false}"
+PACKAGE="${PACKAGE:-false}"
+
+## Interactive mode: prompt for main build options (used with --interactive)
+if [ "${INTERACTIVE}" = "true" ]; then
+  if [ -t 0 ]; then
+    echo "Interactive build configuration (press Enter to accept the default in brackets)"
+    read -r -p "Distro [${DISTRO}]: " _ans; [ -n "${_ans}" ] && DISTRO="${_ans}"
+    read -r -p "Branch [${BRANCH}]: " _ans; [ -n "${_ans}" ] && BRANCH="${_ans}"
+    read -r -p "Architecture [${ARCH}]: " _ans; [ -n "${_ans}" ] && ARCH="${_ans}"
+    read -r -p "Desktop [${DESKTOP}]: " _ans; [ -n "${_ans}" ] && DESKTOP="${_ans}"
+    read -r -p "Hostname [${KALI_HOSTNAME}]: " _ans; [ -n "${_ans}" ] && KALI_HOSTNAME="${_ans}"
+    read -r -p "Variant [${VARIANT}]: " _ans; [ -n "${_ans}" ] && VARIANT="${_ans}"
+    read -r -p "Image size in GB [${SIZE}]: " _ans; [ -n "${_ans}" ] && SIZE="${_ans}"
+    read -r -p "Extra packages (space/comma separated) [${PACKAGES}]: " _ans; [ -n "${_ans}" ] && PACKAGES="${_ans}"
+    unset _ans
+  else
+    warn "Interactive mode requested but stdin is not a TTY; using defaults"
+  fi
+fi
 
 ## Link/sync ${OUT_DIR} with debos's --artifactdir
 ## Method #1 - issue is, doesn't like spaces
@@ -694,32 +871,41 @@ esac
 ## Normalize OUT_DIR
 OUT_DIR="${OUT_DIR%/}"
 
-## Normalize BUILD_MIRROR
-BUILD_MIRROR="${BUILD_MIRROR%}/"
-
 ## Set mirror and keyring based on distro
+## 'all' means any Debian-derived distro, use defaults that work for most
+## Only auto-select mirror when user didn't provide a custom one
+_user_set_mirror="false"
+if [ -n "${BUILD_MIRROR:-}" ] && [ "${BUILD_MIRROR%/}" != "${DEFAULT_BUILD_MIRROR%/}" ]; then
+  _user_set_mirror="true"
+fi
 case "${DISTRO}" in
   kali)
-    BUILD_MIRROR="${BUILD_MIRROR:-http://http.kali.org/kali}"
+    [ "${_user_set_mirror}" = "true" ] || BUILD_MIRROR="http://http.kali.org/kali"
     KEYRING="kali-archive-keyring.gpg"
     ;;
   debian)
-    BUILD_MIRROR="${BUILD_MIRROR:-http://http.debian.org/debian}"
+    [ "${_user_set_mirror}" = "true" ] || BUILD_MIRROR="http://http.debian.org/debian"
     KEYRING="debian-archive-keyring.gpg"
     ;;
   ubuntu)
-    BUILD_MIRROR="${BUILD_MIRROR:-http://archive.ubuntu.com/ubuntu}"
+    [ "${_user_set_mirror}" = "true" ] || BUILD_MIRROR="http://archive.ubuntu.com/ubuntu"
     KEYRING="ubuntu-archive-keyring.gpg"
     ;;
+  all)
+    [ "${_user_set_mirror}" = "true" ] || BUILD_MIRROR="http://http.kali.org/kali"
+    KEYRING="kali-archive-keyring.gpg"
+    ;;
 esac
-BUILD_MIRROR="${BUILD_MIRROR}/"
+BUILD_MIRROR="${BUILD_MIRROR%/}/"
+unset _user_set_mirror
 
 ## Set package prefix based on distro
+## 'all' uses kali prefix as default since script is Kali-focused
 case "${DISTRO}" in
   kali)   PKG_PREFIX="kali-linux-" ;;
   debian) PKG_PREFIX="debian-" ;;
   ubuntu) PKG_PREFIX="ubuntu-" ;;
-  *)      PKG_PREFIX="kali-linux-" ;;
+  all|*)    PKG_PREFIX="kali-linux-" ;;
 esac
 
 ## Normalize TOOLSET: strip "kali-linux-" prefix if present
@@ -749,8 +935,13 @@ else
   in_list "${BRANCH}" "${SUPPORTED_BRANCHES}" \
     || fail_invalid -b "${BRANCH}"
 
-  in_list "${DISTRO}" "${SUPPORTED_DISTROS}" \
-    || fail_invalid -e "${DISTRO}" "must be one of: ${SUPPORTED_DISTROS}"
+  ## Accept 'all' as any Debian-derived distro, or validate against the list
+  if [ "${DISTRO}" = "all" ]; then
+    : # Accept any distro, will use default mirrors below
+  else
+    in_list "${DISTRO}" "${SUPPORTED_DISTROS}" \
+      || fail_invalid -e "${DISTRO}" "must be one of: ${SUPPORTED_DISTROS}"
+  fi
 
   ## Map Ubuntu flavor to desktop (before desktop validation)
   case "${FLAVOR}" in
@@ -864,12 +1055,20 @@ elif [ -n "${ROOTFS}" ]; then
   ROOTFS="${ROOTFS%.tar.*}"
 fi
 
+## Set output filename prefix based on distro
+## 'all' uses kali prefix as default but can be customized
+if [ "${DISTRO}" = "all" ]; then
+  DISTRO_PREFIX="kali"
+else
+  DISTRO_PREFIX="${DISTRO}"
+fi
+
 ## Filename structure for final file
 ##   Allowing ${VERSION,,} to be uppercase for weekly image builds
 if [ "${VARIANT}" = "rootfs" ]; then
   OUT_FILENAME="${ROOTFS}.tar.gz"
 else
-  OUT_FILENAME="kali-linux-${VERSION}-${VARIANT,,}-${ARCH,,}"
+  OUT_FILENAME="${DISTRO_PREFIX}-linux-${VERSION}-${VARIANT,,}-${ARCH,,}"
 fi
 
 ## Validate options against the supported lists (both rootfs & image)
@@ -1002,6 +1201,11 @@ unset _cross_build _env _virt _port _proxy
 ## Build
 #
 
+if [ "${DRY_RUN}" = "true" ]; then
+  point "Dry run requested - configuration resolved, exiting without building"
+  exit 0
+fi
+
 ## Prepare output directory
 vrun mkdir -pv "${OUT_DIR}/"
 vrun rm -fv "${OUT_DIR}/.artifacts"
@@ -1056,6 +1260,82 @@ cat << EOF
                                              .
 Successful build! The following build artifacts were produced:
 EOF
+
+## Run health checks if requested
+health_check
+
+## Sync to GitHub and GitLab if --sync flag is set
+if [ "${SYNC}" = "true" ]; then
+  point "Syncing git remotes..."
+
+  _branch="$( git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "${BRANCH:-main}" )"
+  _pushed=0
+
+  for _remote in origin github gitlab; do
+    if git remote get-url "${_remote}" >/dev/null 2>&1; then
+      point "Pushing ${_branch} to ${_remote}..."
+      if git push "${_remote}" "${_branch}" 2>&1 | tail -5; then
+        _pushed=1
+      else
+        warn "Failed to push to ${_remote}"
+      fi
+    fi
+  done
+
+  [ "${_pushed}" -eq 1 ] || warn "No git remotes were pushed"
+  unset _remote _branch _pushed
+fi
+
+## Package release if --package flag is set
+if [ "${PACKAGE}" = "true" ]; then
+  point "Creating release packages..."
+
+  RELEASE_VERSION="${VERSION:-rolling}"
+  PKG_ROOT="/tmp/kali-vm-deb"
+  PKG_DEST="${PKG_ROOT}/usr/share/kali-vm"
+
+  ## Create zip package
+  ZIP_NAME="kali-vm-${RELEASE_VERSION}.zip"
+  point "Creating zip package: ${ZIP_NAME}"
+  rm -f "${ZIP_NAME}"
+  if command -v zip >/dev/null 2>&1; then
+    zip -r "${ZIP_NAME}" build.sh main.yaml rootfs.yaml image.yaml scripts/ overlays/ README.md README_ES.md GUIA_DIDACTICA_EN.md GUIA_DIDACTICA_ES.md LICENSE config.yaml 2>&1 | tail -3 \
+      || warn "Failed to create zip package"
+  else
+    warn "zip not found, skipping zip package"
+  fi
+
+  ## Create deb package using dpkg-deb
+  DEB_NAME="kali-vm-${RELEASE_VERSION}_all.deb"
+  point "Creating deb package: ${DEB_NAME}"
+  rm -rf "${PKG_ROOT}"
+  mkdir -p "${PKG_ROOT}/DEBIAN" "${PKG_DEST}"
+
+  cat > "${PKG_ROOT}/DEBIAN/control" << EOF
+Package: kali-vm
+Version: ${RELEASE_VERSION}
+Section: utils
+Priority: optional
+Architecture: all
+Maintainer: Kali VM Build-Script
+Description: Kali Linux VM build script
+ Build scripts and recipes for creating Kali Linux virtual machine images.
+EOF
+
+  cp build.sh main.yaml rootfs.yaml image.yaml README.md README_ES.md GUIA_DIDACTICA_EN.md GUIA_DIDACTICA_ES.md LICENSE "${PKG_DEST}/" 2>/dev/null || true
+  [ -f config.yaml ] && cp config.yaml "${PKG_DEST}/" || true
+  cp -r scripts overlays "${PKG_DEST}/"
+  chmod +x "${PKG_DEST}/build.sh" "${PKG_DEST}/build-in-container.sh" 2>/dev/null || true
+
+  if command -v dpkg-deb >/dev/null 2>&1; then
+    dpkg-deb --build "${PKG_ROOT}" "${DEB_NAME}" 2>&1 | tail -3 || warn "Failed to create deb package"
+  else
+    warn "dpkg-deb not found, skipping deb package"
+  fi
+  rm -rf "${PKG_ROOT}"
+
+  point "Release packages created: ${ZIP_NAME} and ${DEB_NAME}"
+fi
 ## Alt: stat  "${OUT_DIR}/${OUT_FILENAME}*"
 ##      ls -h "${OUT_DIR}/${OUT_FILENAME}"* | sed "s_^${PWD}/__; s_^_* _"
 find "${OUT_DIR}/" -maxdepth 1 -type f -name "${OUT_FILENAME}*" \

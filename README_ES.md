@@ -98,9 +98,10 @@ Puedes seleccionar la familia de distribución a compilar con `-e`/`--distro`:
 ```console
 $ ./build.sh -e debian
 $ ./build.sh -e ubuntu
+$ ./build.sh -e all
 ```
 
-Soporte para: `kali`, `debian`, `ubuntu`.
+Soporte para: `kali`, `debian`, `ubuntu`, `all` (cualquier distribución derivada de Debian)
 
 #### Compresión
 
@@ -112,6 +113,14 @@ $ ./build.sh -c -f rar
 $ ./build.sh -c -f zip  # por defecto
 ```
 
+#### Sincronización
+
+Sube los cambios a GitHub y GitLab después de la compilación:
+
+```console
+$ ./build.sh --sync
+```
+
 #### Paquetes flatpak y snap
 
 Puedo instalar paquetes flatpak y snap dentro de la VM:
@@ -119,6 +128,14 @@ Puedo instalar paquetes flatpak y snap dentro de la VM:
 ```console
 $ ./build.sh --flatpak
 $ ./build.sh --snap
+```
+
+#### Paquete de release
+
+Crea un archivo zip y un paquete .deb con el script y archivos de configuración:
+
+```console
+$ ./build.sh --package
 ```
 
 ### Opciones clásicas
@@ -192,7 +209,31 @@ Solo el formato `ova` define un contenedor: el resultado de la compilación es u
 
 Hay también un tipo `rootfs`: esto no es una imagen. Es un árbol de sistema de archivos de Kali Linux, sin el kernel y el arrancador, y empaquetado en un archivo `.tar.gz`. El caso de uso principal es reutilizarlo como entrada para compilar una imagen OS, y no está pensado para usarse fuera del sistema de compilación.
 
-### Configuración de proxy de caché APT
+### Opciones adicionales
+
+Estas opciones amplían el script principal:
+
+- `-e, --distro DISTRO` — familia de distro (`kali`, `debian`, `ubuntu`, o `all` para derivados de Debian)
+- `-g, --flavor FLAVOR` — sabor de Ubuntu (`desktop`, `kubuntu`, `xubuntu`, `lubuntu`, `ubuntu-gnome`, `ubuntu-mate`, `all`)
+- `--flatpak` / `--snap` — incluye soporte Flatpak/Snap en la imagen
+- `-c, --compress` con `--compress-format {zip,7z,rar}` — comprime los artefactos generados
+- `--sync` — hace push de la rama actual a los remotos git configurados (`origin`, `github`, `gitlab`)
+- `--package` — crea paquetes de release de los scripts (`zip` y `.deb`)
+- `--interactive` — solicita interactivamente los valores principales
+- `--json-log` — emite líneas de log en formato JSON para eventos clave
+- `--health-check` — valida los artefactos y checksums generados al finalizar
+- `--config FILE` — carga valores por defecto desde un archivo `clave: valor` (por defecto: `config.yaml`)
+- `--dry-run` — resuelve y muestra la configuración, luego sale sin construir
+- `-V, --script-version` — muestra la versión del script
+
+Ejemplo:
+
+```console
+$ ./build.sh --dry-run -e ubuntu -g kubuntu -a arm64 --config mybuild.yaml
+$ ./build.sh --package
+```
+
+## Configuración de proxy de caché APT
 
 Cuando se compilan imágenes OS, es útil tener un mecanismo de caché para evitar descargar todos los paquetes de Internet una y otra vez. Para este efecto, el script de compilación intenta detectar proxies de caché conocidos que estarían ejecutándose en el host local. Primero se refiere a la configuración APT `Acquire::http::Proxy` del host. Si no está establecido, entonces intenta detectar `apt-cacher-ng` y `squid-deb-proxy` comprobando si un servicio está escuchando en su puerto predeterminado. Este mecanismo no funciona para `approx` (un proxy APT bien conocido), ya que se inicia bajo demanda.
 

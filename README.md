@@ -183,6 +183,9 @@ VM options:
                                Supported: default everything headless large none
   -U, --userpass USERPASS      Username and password, separated by a colon (default: kali:kali)
   -Z, --timezone TIMEZONE      Set timezone (default: America/New_York)
+  -e, --distro DISTRO          Distro family to build (default: kali)
+                                 Supported: kali, debian, ubuntu, all
+                                 Use 'all' to support any Debian-derived distro
 
   Use "same" as the value for -K/-L/-Z to inherit the host's current setting.
 
@@ -418,6 +421,30 @@ They can be bundled together in a 7z archive with `-z`/`--zip`.
 There is also a `rootfs` type: this is not an image.
 It's a Kali Linux root filesystem tree, without the kernel and the bootloader, and packed in a `.tar.gz` archive.
 The main use-case is to reuse it as input to build an OS image, and it's not meant to be used outside of the build system.
+
+## Additional options
+
+These options extend the main build script:
+
+- `-e, --distro DISTRO` — distro family (`kali`, `debian`, `ubuntu`, or `all` for Debian-derived defaults)
+- `-g, --flavor FLAVOR` — Ubuntu flavor shortcut (`desktop`, `kubuntu`, `xubuntu`, `lubuntu`, `ubuntu-gnome`, `ubuntu-mate`, `all`)
+- `--flatpak` / `--snap` — include Flatpak/Snap support in the image
+- `-c, --compress` with `--compress-format {zip,7z,rar}` — compress produced artifacts
+- `--sync` — push the current branch to configured git remotes (`origin`, `github`, `gitlab`)
+- `--package` — create release packages of the scripts (`zip` and `.deb`)
+- `--interactive` — prompt for main build values interactively
+- `--json-log` — emit JSON-formatted log lines for key events
+- `--health-check` — validate produced artifacts and checksums after build
+- `--config FILE` — load defaults from a simple `key: value` config file (default: `config.yaml`)
+- `--dry-run` — resolve and print configuration, then exit without building
+- `-V, --script-version` — print script version
+
+Example:
+
+```console
+$ ./build.sh --dry-run -e ubuntu -g kubuntu -a arm64 --config mybuild.yaml
+$ ./build.sh --package
+```
 
 ## Caching Proxy Configuration
 

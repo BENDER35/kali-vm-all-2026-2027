@@ -1,0 +1,12 @@
+# Example config for kali-vm build.sh
+# CLI arguments override these values.
+DISTRO: kali
+BRANCH: kali-rolling
+ARCH: amd64
+DESKTOP: xfce
+VARIANT: generic
+SIZE: 86
+KALI_HOSTNAME: kali
+LOCALE: en_US.UTF-8
+KEYBOARD: us
+TIMEZONE: America/New_York

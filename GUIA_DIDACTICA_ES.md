@@ -69,6 +69,7 @@ Puedes compilar para diferentes distribuciones:
 $ ./build.sh -e kali           # Kali Linux (por defecto)
 $ ./build.sh -e debian         # Debian
 $ ./build.sh -e ubuntu         # Ubuntu
+$ ./build.sh -e all            # Cualquier distribución derivada de Debian
 ```
 
 ### Compresión posterior (-c/--compress -f/--compress-format)
@@ -81,11 +82,27 @@ $ ./build.sh -c -f 7z          # Comprimir con 7z
 $ ./build.sh -c -f rar         # Comprimir con rar
 ```
 
+### Sincronizar con GitHub y GitLab (-/--sync)
+
+Sube los cambios tanto a GitHub como a GitLab después de la compilación:
+
+```bash
+$ ./build.sh --sync            # Sincronizar con ambos repositorios
+```
+
 ### Instalar flatpak y snap dentro de la VM
 
 ```bash
 $ ./build.sh --flatpak         # Instala flatpak y aplicaciones de ejemplo
 $ ./build.sh --snap            # Instala snap y aplicaciones de ejemplo
+```
+
+### Crear paquete de release (-/--package)
+
+Crea un archivo zip y un paquete .deb con el script y archivos de configuración:
+
+```bash
+$ ./build.sh --package         # Crear paquetes de release
 ```
 
 ## Ejemplos prácticos
@@ -161,3 +178,15 @@ Consulta el [work item relacionado](https://gitlab.com/kalilinux/build-scripts/k
 ---
 
 **Compilado con ayuda de la comunidad de Kali Linux.**
+
+## Funciones extra
+
+El script también soporta:
+- `--config FILE` para cargar valores por defecto desde un archivo de configuración.
+- `--interactive` para ingresar los valores principales de forma interactiva.
+- `--dry-run` para validar/previsualizar la configuración resuelta sin construir.
+- `--health-check` para verificar artefactos y checksums generados.
+- `--json-log` para eventos de log en formato JSON.
+- `--sync` para hacer push de la rama actual a los remotos git configurados.
+- `--package` para crear paquetes de release `zip` y `.deb` de los scripts.
+- `-V, --script-version` para mostrar la versión del script.
