@@ -11,6 +11,7 @@
 {{- $timezone := .timezone }}
 {{- $toolset := .toolset }}
 {{- $username := .username }}
+{{- $pkg_prefix := .pkg_prefix }}
 
 architecture: {{ $arch }}
 
@@ -55,10 +56,10 @@ actions:
     action: apt
     recommends: true
     packages:
-      - kali-linux-core
-      - kali-linux-firmware
+      - ${pkg_prefix}core
+      - ${pkg_prefix}firmware
 {{ if ne $desktop "none" }}
-      - kali-desktop-{{ $desktop }}
+      - ${pkg_prefix}desktop-{{ $desktop }}
 {{ end }}
 
 {{ if ne $toolset "none" }}
@@ -66,7 +67,7 @@ actions:
     action: apt
     recommends: true
     packages:
-      - kali-linux-{{ $toolset }}
+      - ${pkg_prefix}${toolset}}
 {{ end }}
 
 {{ if ne $packages "" }}

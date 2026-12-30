@@ -40,6 +40,7 @@ DEFAULT_ARCH="amd64"
 DEFAULT_BRANCH="kali-rolling"
 DEFAULT_BUILD_MIRROR="http://http.kali.org/kali"
 DEFAULT_DESKTOP="xfce"
+DEFAULT_DISTRO="kali"   # distro family: kali, debian, ubuntu
 DEFAULT_KALI_HOSTNAME="kali"
 DEFAULT_KEEP="false"
 DEFAULT_KEYBOARD="us"
@@ -55,6 +56,11 @@ DEFAULT_TOOLSET="default"   # Its value depends on ${DESKTOP}  See: default_tool
 DEFAULT_USERPASS="kali:kali"
 DEFAULT_VARIANT="generic"
 DEFAULT_ZIP="false"
+DEFAULT_KEYRING="kali-archive-keyring.gpg"
+DEFAULT_COMPRESS="false"   # compress after build
+DEFAULT_COMPRESS_FORMAT="zip"   # zip, 7z, rar
+DEFAULT_FLATPAK="false"
+DEFAULT_SNAP="false"
 
 ARCH="${ARCH:-$DEFAULT_ARCH}"
 BRANCH="${BRANCH:-$DEFAULT_BRANCH}"
@@ -103,6 +109,7 @@ SUPPORTED_SWAP="partition file none"
 SUPPORTED_FORMATS="hyperv ova ovf qemu raw vagrant virtualbox vmware"
 SUPPORTED_TOOLSETS="default everything headless large none"
 SUPPORTED_VARIANTS="generic hyperv qemu rootfs virtualbox vmware"
+SUPPORTED_DISTROS="kali debian ubuntu"
 
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
@@ -132,6 +139,10 @@ Build options:
                                Supported: ${SUPPORTED_VARIANTS}
   -x, --version VERSION        What to name the ${PLATFORM} release as (default: $( b "$( default_version )" ))
   -z, --zip                    Compress ${PLATFORM} and metadata files after the build
+  -c, --compress               Compress the output archive after the build (default: false)
+  -f, --compress-format FORMAT Compress format: zip, 7z, rar (default: zip)
+  --flatpak                    Install flatpak packages inside the VM (default: false)
+  --snap                       Install snap packages inside the VM (default: false)
   -h, --help                   Show this help and exit
 
 ${PROJECT} options:
@@ -149,6 +160,8 @@ ${PROJECT} options:
                                Supported: ${SUPPORTED_TOOLSETS}
   -U, --userpass USERPASS      Username and password, separated by a colon (default: $( b "${DEFAULT_USERPASS}" ))
   -Z, --timezone TIMEZONE      Set timezone (default: $( b "${DEFAULT_TIMEZONE}" ))
+  -e, --distro DISTRO        Distro family to build (default: $( b "${DEFAULT_DISTRO}" ))
+                                Supported: kali, debian, ubuntu
 
   Use "same" as the value for -K/-L/-Z to inherit the host's current setting.
 
@@ -381,6 +394,8 @@ create_image() {
     -t keyboard:"${KEYBOARD}" \
     -t locale:"${LOCALE}" \
     -t mirror:"${BUILD_MIRROR}" \
+    -t keyring-file:"${KEYRING}" \
+    -t pkg_prefix:"${PKG_PREFIX}" \
     -t packages:"${PACKAGES}" \
     -t password:"${PASSWORD}" \
     -t rootfs:"${ROOTFS}" \
@@ -591,6 +606,11 @@ while [ "${#}" -gt 0 ]; do
     -x|--version)          require_arg "${1}" "${2:-}"; VERSION="${2}";              shift 2 ;;
     -Z|--timezone)         require_arg "${1}" "${2:-}"; TIMEZONE="${2}";             shift 2 ;;
     -z|--zip)              ZIP=true;                                                 shift ;;
+    -c|--compress)           COMPRESS=true;                                            shift ;;
+    -f|--compress-format)    require_arg "${1}" "${2:-}"; COMPRESS_FORMAT="${2}";      shift 2 ;;
+    --flatpak)               FLATPAK=true;                                             shift ;;
+    --snap)                  SNAP=true;                                                shift ;;
+    -e|--distro)             require_arg "${1}" "${2:-}"; DISTRO="${2}";               shift 2 ;;
     --)                    shift; _debos_args=("${@}"); break ;;
     *)                     fail "Unknown option: ${1}" ;;
   esac
@@ -672,7 +692,32 @@ esac
 OUT_DIR="${OUT_DIR%/}"
 
 ## Normalize BUILD_MIRROR
-BUILD_MIRROR="${BUILD_MIRROR%/}/"
+BUILD_MIRROR="${BUILD_MIRROR%}/"
+
+## Set mirror and keyring based on distro
+case "${DISTRO}" in
+  kali)
+    BUILD_MIRROR="${BUILD_MIRROR:-http://http.kali.org/kali}"
+    KEYRING="kali-archive-keyring.gpg"
+    ;;
+  debian)
+    BUILD_MIRROR="${BUILD_MIRROR:-http://http.debian.org/debian}"
+    KEYRING="debian-archive-keyring.gpg"
+    ;;
+  ubuntu)
+    BUILD_MIRROR="${BUILD_MIRROR:-http://archive.ubuntu.com/ubuntu}"
+    KEYRING="ubuntu-archive-keyring.gpg"
+    ;;
+esac
+BUILD_MIRROR="${BUILD_MIRROR}/"
+
+## Set package prefix based on distro
+case "${DISTRO}" in
+  kali)   PKG_PREFIX="kali-linux-" ;;
+  debian) PKG_PREFIX="debian-" ;;
+  ubuntu) PKG_PREFIX="ubuntu-" ;;
+  *)      PKG_PREFIX="kali-linux-" ;;
+esac
 
 ## Normalize TOOLSET: strip "kali-linux-" prefix if present
 TOOLSET="${TOOLSET#kali-linux-}"
@@ -700,6 +745,9 @@ else
   ## Validate some options
   in_list "${BRANCH}" "${SUPPORTED_BRANCHES}" \
     || fail_invalid -b "${BRANCH}"
+
+  in_list "${DISTRO}" "${SUPPORTED_DISTROS}" \
+    || fail_invalid -e "${DISTRO}" "must be one of: ${SUPPORTED_DISTROS}"
 
   in_list "${DESKTOP}" "${SUPPORTED_DESKTOPS}" \
     || fail_invalid -D "${DESKTOP}"
@@ -776,6 +824,12 @@ mapfile -t _pkgs < <( tr ', ' '\n' <<< "${PACKAGES}" | LC_ALL=C sort -u | awk 'N
 printf -v PACKAGES '%s, ' "${_pkgs[@]}"
 PACKAGES="${PACKAGES%, }"
 unset _pkgs
+
+## Add flatpak/snap packages if requested
+[ "${FLATPAK}" = "true" ] && PACKAGES="${PACKAGES}, flatpak"
+[ "${SNAP}" = "true" ] && PACKAGES="${PACKAGES}, snapd"
+# Remove leading comma if PACKAGES was empty before
+PACKAGES="${PACKAGES#, }"
 
 ## Prepare build artifact names
 ##   Allowing ${VERSION,,} to be uppercase for weekly image builds
