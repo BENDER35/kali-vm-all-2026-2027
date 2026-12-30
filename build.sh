@@ -338,7 +338,8 @@ cleanup_perms() {
 
   [ -n "${_uid}" ]      || return 0
   [ -d "${OUT_DIR:-}" ] || return 0
-  chown -R "${_uid}:${_gid}" "${OUT_DIR}/" || true   # Skipping: $ chown -v [...]   ...too noisy
+  [ "$(id -u)" -eq 0 ] || return 0
+  chown -R "${_uid}:${_gid}" "${OUT_DIR}/" 2>/dev/null || true   # Skipping: $ chown -v [...]   ...too noisy
 }
 
 ## detect_container - return engine name if running in a container, else empty
@@ -1552,7 +1553,7 @@ if [ "${PACKAGE}" = "true" ]; then
   point "Creating zip package: ${ZIP_NAME}"
   rm -f "${ZIP_NAME}"
   if command -v zip >/dev/null 2>&1; then
-    zip -r "${ZIP_NAME}" build.sh main.yaml rootfs.yaml image.yaml scripts/ overlays/ README.md README_ES.md GUIA_DIDACTICA_EN.md GUIA_DIDACTICA_ES.md GUIA_DETALLADA_SCRIPT_Y_VIRTUALIZACION_ES.md DETAILED_SCRIPT_AND_VIRTUALIZATION_GUIDE_EN.md LICENSE config.yaml 2>&1 | tail -3 \
+    zip -r "${ZIP_NAME}" build.sh build-in-container.sh Dockerfile main.yaml rootfs.yaml image.yaml scripts/ overlays/ README.md README_ES.md GUIA_DIDACTICA_EN.md GUIA_DIDACTICA_ES.md GUIA_DETALLADA_SCRIPT_Y_VIRTUALIZACION_ES.md DETAILED_SCRIPT_AND_VIRTUALIZATION_GUIDE_EN.md LICENSE config.yaml 2>&1 | tail -3 \
       || warn "Failed to create zip package"
   else
     warn "zip not found, skipping zip package"
@@ -1575,7 +1576,7 @@ Description: Kali Linux VM build script
  Build scripts and recipes for creating Kali Linux virtual machine images.
 EOF
 
-  cp build.sh main.yaml rootfs.yaml image.yaml README.md README_ES.md GUIA_DIDACTICA_EN.md GUIA_DIDACTICA_ES.md GUIA_DETALLADA_SCRIPT_Y_VIRTUALIZACION_ES.md DETAILED_SCRIPT_AND_VIRTUALIZATION_GUIDE_EN.md LICENSE "${PKG_DEST}/" 2>/dev/null || true
+  cp build.sh build-in-container.sh Dockerfile main.yaml rootfs.yaml image.yaml README.md README_ES.md GUIA_DIDACTICA_EN.md GUIA_DIDACTICA_ES.md GUIA_DETALLADA_SCRIPT_Y_VIRTUALIZACION_ES.md DETAILED_SCRIPT_AND_VIRTUALIZATION_GUIDE_EN.md LICENSE "${PKG_DEST}/" 2>/dev/null || true
   [ -f config.yaml ] && cp config.yaml "${PKG_DEST}/" || true
   cp -r scripts overlays "${PKG_DEST}/"
   chmod +x "${PKG_DEST}/build.sh" "${PKG_DEST}/build-in-container.sh" 2>/dev/null || true
