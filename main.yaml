@@ -56,6 +56,9 @@ actions:
       apt_source_suite: {{ $apt_source_suite }}
       apt_source_components: {{ $apt_source_components }}
       apt_keyring_path: {{ $apt_keyring_path }}
+      digital_cert: {{ $digital_cert }}
+      digital_cert_overlay: {{ $digital_cert_overlay }}
+      low_resource_signing: {{ $low_resource_signing }}
 {{ end }}
 
 {{ if ne $variant "rootfs" }}
@@ -78,6 +81,9 @@ actions:
       apt_source_suite: {{ $apt_source_suite }}
       apt_source_components: {{ $apt_source_components }}
       apt_keyring_path: {{ $apt_keyring_path }}
+      digital_cert: {{ $digital_cert }}
+      digital_cert_overlay: {{ $digital_cert_overlay }}
+      low_resource_signing: {{ $low_resource_signing }}
 {{ else }}
   - description: "Pack {{ $rootfs }}.tar.gz"
     action: pack

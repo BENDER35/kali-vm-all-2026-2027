@@ -444,6 +444,8 @@ These options extend the main build script:
 - `--matrix` — build/dry-run one VM per version/desktop combination
 - `--all-versions` — expand all built-in versions for selected distro (use with --matrix)
 - `--all-desktops` — expand desktops (use with --matrix); use `-D all` for one image containing all desktops
+- `--digital-cert PATH` — integrate a digital certificate file into the VM (`/etc/digital-certificates/`)
+- `--low-resource-signing` — build a low-resource VM profile for digital signature (light desktop, reduced resources, signing packages)
 - `-V, --script-version` — print script version
 
 Example:

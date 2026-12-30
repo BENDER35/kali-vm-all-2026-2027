@@ -70,6 +70,8 @@ DEFAULT_LIST_TARGETS="false"
 DEFAULT_MATRIX="false"
 DEFAULT_ALL_VERSIONS="false"
 DEFAULT_ALL_DESKTOPS="false"
+DEFAULT_DIGITAL_CERT=""
+DEFAULT_LOW_RESOURCE_SIGNING="false"
 SCRIPT_VERSION="1.0.0"
 
 ARCH="${ARCH:-$DEFAULT_ARCH}"
@@ -113,6 +115,8 @@ LIST_TARGETS="${LIST_TARGETS:-$DEFAULT_LIST_TARGETS}"
 MATRIX="${MATRIX:-$DEFAULT_MATRIX}"
 ALL_VERSIONS="${ALL_VERSIONS:-$DEFAULT_ALL_VERSIONS}"
 ALL_DESKTOPS="${ALL_DESKTOPS:-$DEFAULT_ALL_DESKTOPS}"
+DIGITAL_CERT="${DIGITAL_CERT:-$DEFAULT_DIGITAL_CERT}"
+LOW_RESOURCE_SIGNING="${LOW_RESOURCE_SIGNING:-$DEFAULT_LOW_RESOURCE_SIGNING}"
 
 ## Apt caching proxies to auto-detect
 KNOWN_CACHING_PROXIES="\
@@ -167,6 +171,8 @@ Build options:
   --health-check             Validate built VM integrity after build (default: false)
   --config FILE              Read additional config file (YAML format) (default: config.yaml)
   --dry-run                  Show resolved configuration and exit without building
+  --digital-cert PATH        Copy/integrate a digital certificate (.p12/.pfx/.crt/.cer/.pem) into the VM
+  --low-resource-signing     Apply low-resource profile for digital signature use (light desktop, small VM)
   -V, --script-version       Show script version and exit
   -h, --help                   Show this help and exit
 
@@ -405,8 +411,23 @@ detect_apt_caching_proxy() {
 ## create_image <debos_args> - main magic
 create_image() {
   local _cmd_args=()
+  local _cert_overlay_dir=""
+  local _cert_name=""
 
   [ -n "${DEBUG}" ] && _cmd_args+=(--verbose)
+
+  ## Prepare digital certificate overlay if requested
+  if [ -n "${DIGITAL_CERT:-}" ]; then
+    _cert_name="$( basename "${DIGITAL_CERT}" )"
+    _cert_overlay_dir="${OUT_DIR}/.digital-cert-overlay"
+    rm -rf "${_cert_overlay_dir}"
+    mkdir -p "${_cert_overlay_dir}/etc/digital-certificates" "${_cert_overlay_dir}/usr/local/share/ca-certificates"
+    cp -f "${DIGITAL_CERT}" "${_cert_overlay_dir}/etc/digital-certificates/${_cert_name}"
+    # Also copy public cert formats into CA dir for trust (best-effort; p12/pfx handled by setup script)
+    case "${_cert_name}" in
+      *.crt|*.cer|*.pem) cp -f "${DIGITAL_CERT}" "${_cert_overlay_dir}/usr/local/share/ca-certificates/${_cert_name%.pem}.crt" 2>/dev/null || true ;;
+    esac
+  fi
 
   ## debos/fakemachine reads $TMPDIR directly for its scratchpad (temp/working dir/artifacts)
   ##   ./fake-scratch.img.* is always in ${PWD}
@@ -448,8 +469,14 @@ create_image() {
     -t username:"${USERNAME}" \
     -t variant:"${VARIANT}" \
     -t zip:"${ZIP}" \
+    -t digital_cert:"${_cert_name}" \
+    -t digital_cert_overlay:"${_cert_overlay_dir}" \
+    -t low_resource_signing:"${LOW_RESOURCE_SIGNING:-false}" \
     "${_cmd_args[@]}" \
     main.yaml
+  local _rc=$?
+  [ -n "${_cert_overlay_dir}" ] && rm -rf "${_cert_overlay_dir}"
+  return ${_rc}
 }
 
 ## check_os - check the host
@@ -857,6 +884,8 @@ while [ "${#}" -gt 0 ]; do
     --matrix)                MATRIX=true;                                              shift ;;
     --all-versions)          ALL_VERSIONS=true;                                        shift ;;
     --all-desktops)          ALL_DESKTOPS=true;                                        shift ;;
+    --digital-cert)          DIGITAL_CERT="$( require_arg "${1}" "${2:-}" )"; shift 2 ;;
+    --low-resource-signing)  LOW_RESOURCE_SIGNING=true;                                shift ;;
     -V|--script-version)     echo "kali-vm build.sh ${SCRIPT_VERSION}"; exit 0 ;;
     --)                    shift; _debos_args=("${@}"); break ;;
     *)                     fail "Unknown option: ${1}" ;;
@@ -878,6 +907,34 @@ SNAP="${SNAP:-false}"
 ## Defaults for action flags
 SYNC="${SYNC:-false}"
 PACKAGE="${PACKAGE:-false}"
+
+## Low-resource signing profile (lightweight VM for digital signature use)
+SIGNING_PACKAGES="${SIGNING_PACKAGES:-}"
+if [ "${LOW_RESOURCE_SIGNING}" = "true" ]; then
+  point "Applying low-resource signing profile"
+  # Apply only when user did not override key resource settings
+  [ "${SIZE}" = "${DEFAULT_SIZE}" ] && SIZE="20"
+  [ "${MEMORY}" = "${DEFAULT_MEMORY}" ] && MEMORY="2G"
+  [ "${SCRATCHSIZE}" = "${DEFAULT_SCRATCHSIZE}" ] && SCRATCHSIZE="12G"
+  [ "${SWAP}" = "${DEFAULT_SWAP}" ] && SWAP="file"
+  [ "${TOOLSET}" = "${DEFAULT_TOOLSET}" ] && TOOLSET="none"
+  # Prefer lightweight desktop unless explicitly chosen
+  if [ "${DESKTOP}" = "${DEFAULT_DESKTOP}" ]; then
+    DESKTOP="xfce"
+  fi
+  SIGNING_PACKAGES="opensc pcscd pcsc-tools libnss3-tools libccid firefox-esr ca-certificates"
+  PACKAGES="${PACKAGES} ${SIGNING_PACKAGES}"
+fi
+
+# If digital cert is provided, ensure basic NSS tools are present for import helpers
+if [ -n "${DIGITAL_CERT:-}" ]; then
+  [ -f "${DIGITAL_CERT}" ] || fail_invalid --digital-cert "${DIGITAL_CERT}" "file not found"
+  case "${DIGITAL_CERT}" in
+    *.p12|*.pfx|*.cer|*.crt|*.pem|*.der) ;;
+    *) warn "Digital cert extension not recognized; expected .p12/.pfx/.cer/.crt/.pem/.der" ;;
+  esac
+  PACKAGES="${PACKAGES} libnss3-tools opensc pcscd pcsc-tools ca-certificates"
+fi
 
 ## Handle target listing / matrix mode early
 if [ "${LIST_TARGETS}" = "true" ]; then

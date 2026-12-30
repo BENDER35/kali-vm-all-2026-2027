@@ -18,6 +18,9 @@
 {{- $timezone := .timezone }}
 {{- $toolset := .toolset }}
 {{- $username := .username }}
+{{- $digital_cert := or .digital_cert "" }}
+{{- $digital_cert_overlay := or .digital_cert_overlay "" }}
+{{- $low_resource_signing := or .low_resource_signing "false" }}
 
 architecture: {{ $arch }}
 
@@ -181,6 +184,24 @@ actions:
 
   - action: overlay
     source: overlays/loopback-interface
+
+{{ if ne $digital_cert_overlay "" }}
+  - description: "Install digital certificate files"
+    action: overlay
+    source: {{ $digital_cert_overlay }}
+
+  - description: "Configure digital certificate"
+    action: run
+    chroot: true
+    script: scripts/setup-digital-cert.sh {{ $digital_cert }}
+{{ end }}
+
+{{ if eq $low_resource_signing "true" }}
+  - description: "Apply low-resource signing profile"
+    action: run
+    chroot: true
+    script: scripts/setup-low-resource-signing.sh
+{{ end }}
 
   - description: "Set default keyboard {{ $keyboard }}"
     action: run

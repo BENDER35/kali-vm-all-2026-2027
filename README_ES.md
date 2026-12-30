@@ -231,6 +231,8 @@ Estas opciones amplían el script principal:
 - `--matrix` — construye/dry-run una VM por combinación versión/escritorio
 - `--all-versions` — expande todas las versiones integradas de la distro (usar con --matrix)
 - `--all-desktops` — expande escritorios (usar con --matrix); usa `-D all` para una imagen con todos los escritorios
+- `--digital-cert RUTA` — integra un certificado digital en la VM (`/etc/digital-certificates/`)
+- `--low-resource-signing` — crea un perfil de VM de bajos recursos para firma digital (escritorio ligero, menos recursos, paquetes de firma)
 - `-V, --script-version` — muestra la versión del script
 
 Ejemplo:
