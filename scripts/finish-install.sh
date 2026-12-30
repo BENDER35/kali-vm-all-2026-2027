@@ -12,19 +12,25 @@
 set -e
 
 configure_apt_sources_list() {
-    echo "INFO: setting up kali.sources as the only APT data source"
+    local distro_family="${DISTRO_FAMILY:-kali}"
+    local uri="${APT_SOURCE_URI:-http://http.kali.org/kali/}"
+    local suite="${APT_SOURCE_SUITE:-kali-rolling}"
+    local components="${APT_SOURCE_COMPONENTS:-main contrib non-free non-free-firmware}"
+    local keyring="${APT_KEYRING_PATH:-/usr/share/keyrings/kali-archive-keyring.gpg}"
+    local name="${DISTRO:-${distro_family}}"
+
+    echo "INFO: setting up ${name}.sources as the only APT data source"
 
     rm -f /etc/apt/sources.list.d/* /etc/apt/sources.list
-    cat  >/etc/apt/sources.list.d/kali.sources <<END
-# See https://www.kali.org/docs/general-use/kali-apt-sources/
+    cat  >/etc/apt/sources.list.d/${name}.sources <<END
 Types: deb
-URIs: http://http.kali.org/kali/
-Suites: kali-rolling
-Components: main contrib non-free non-free-firmware
-Signed-By: /usr/share/keyrings/kali-archive-keyring.gpg
+URIs: ${uri}
+Suites: ${suite}
+Components: ${components}
+Signed-By: ${keyring}
 END
 
-    apt-get update
+    apt-get update || true
 }
 
 get_user_list() {
@@ -54,21 +60,21 @@ configure_zsh() {
 }
 
 configure_usergroups() {
-    # Ensure those groups exist
-    addgroup --system kaboxer || true
-    addgroup --system wireshark || true
+    local distro_family="${DISTRO_FAMILY:-kali}"
+    local groups="adm dialout sudo vboxsf"
 
-    # adm - read access to log files
-    # dialout - for serial access
-    # kaboxer - for kaboxer
-    # sudo - be root
-    # vboxsf - shared folders for virtualbox guest
-    # wireshark - capture sessions in wireshark
-    kali_groups="adm dialout kaboxer sudo vboxsf wireshark"
+    if [ "$distro_family" = "kali" ]; then
+        addgroup --system kaboxer || true
+        addgroup --system wireshark || true
+        groups="adm dialout kaboxer sudo vboxsf wireshark"
+    else
+        addgroup --system wireshark || true
+        groups="adm dialout sudo vboxsf wireshark"
+    fi
 
     for user in $(get_user_list | grep -xv root); do
-        echo "INFO: adding user '$user' to groups '$kali_groups'"
-        for grp in $kali_groups; do
+        echo "INFO: adding user '$user' to groups '$groups'"
+        for grp in $groups; do
             getent group "$grp" >/dev/null || continue
             usermod -a -G "$grp" "$user"
         done
@@ -81,7 +87,8 @@ pkg_installed() {
 
 configure_terminal() {
     while read -r desktop terminal; do
-        pkg_installed "kali-desktop-$desktop" || continue
+        pkg_installed "kali-desktop-$desktop" || pkg_installed "task-${desktop}-desktop" || pkg_installed "${desktop}-session" || pkg_installed "${terminal}" || continue
+        command -v "$terminal" >/dev/null 2>&1 || continue
         echo "INFO: setting x-terminal-emulator alternative to '$terminal'"
         update-alternatives --verbose --set x-terminal-emulator "/usr/bin/$terminal" || true
         break

@@ -1,6 +1,13 @@
 {{- $arch := .arch }}
 {{- $branch := .branch }}
 {{- $mirror := .mirror }}
+{{- $distro := or .distro "kali" }}
+{{- $distro_family := or .distro_family "kali" }}
+{{- $keyring := or .keyring "kali-archive-keyring.gpg" }}
+{{- $pkg_prefix := or .pkg_prefix "kali-linux-" }}
+{{- $components := or .components "main contrib non-free non-free-firmware" }}
+{{- $core_packages := or .core_packages "" }}
+{{- $flavor := or .flavor "desktop" }}
 
 {{- $desktop := .desktop }}
 {{- $hostname := .hostname }}
@@ -11,7 +18,6 @@
 {{- $timezone := .timezone }}
 {{- $toolset := .toolset }}
 {{- $username := .username }}
-{{- $pkg_prefix := .pkg_prefix }}
 
 architecture: {{ $arch }}
 
@@ -19,8 +25,8 @@ actions:
   - action: debootstrap
     mirror: {{ $mirror }}
     suite: {{ $branch }}
-    components: [ main, contrib, non-free, non-free-firmware ]
-    keyring-file: kali-archive-keyring.gpg
+    components: [ {{ $components }} ]
+    keyring-file: {{ $keyring }}
 
   - description: "Workaround https://github.com/go-debos/debos/pull/737/"
     action: run
@@ -52,30 +58,118 @@ actions:
     chroot: false
     command: echo {{ $hostname }} > $ROOTDIR/etc/hostname
 
-  - description: "Install core and desktop selection: {{ $desktop }}"
+  - description: "Install core packages for {{ $distro }}"
     action: apt
     recommends: true
     packages:
-      - ${pkg_prefix}core
-      - ${pkg_prefix}firmware
-{{ if ne $desktop "none" }}
-{{ if eq $desktop "all" }}
-      - ${pkg_prefix}kde
-      - ${pkg_prefix}gnome
-      - ${pkg_prefix}xfce
-      - ${pkg_prefix}lubuntu
-      - ${pkg_prefix}ubuntu
+{{ if eq $distro_family "kali" }}
+      - kali-linux-core
+      - kali-linux-firmware
 {{ else }}
-      - ${pkg_prefix}desktop-{{ $desktop }}
+      - ca-certificates
+      - locales
+      - sudo
+      - openssh-server
+      - dbus
+      - ifupdown
+      - net-tools
+      - vim-tiny
+{{ end }}
+
+{{ if ne $desktop "none" }}
+  - description: "Install desktop selection: {{ $desktop }} ({{ $distro_family }})"
+    action: apt
+    recommends: true
+    packages:
+{{ if eq $distro_family "kali" }}
+{{ if eq $desktop "all" }}
+      - kali-linux-kde
+      - kali-linux-gnome
+      - kali-linux-xfce
+      - kali-linux-lxde
+      - kali-linux-mate
+{{ else }}
+      - kali-linux-desktop-{{ $desktop }}
+{{ end }}
+{{ else if eq $distro_family "debian" }}
+{{ if eq $desktop "all" }}
+      - task-gnome-desktop
+      - task-xfce-desktop
+      - task-kde-desktop
+      - task-lxde-desktop
+      - task-mate-desktop
+      - task-cinnamon-desktop
+{{ else if eq $desktop "gnome" }}
+      - task-gnome-desktop
+{{ else if eq $desktop "xfce" }}
+      - task-xfce-desktop
+{{ else if eq $desktop "kde" }}
+      - task-kde-desktop
+{{ else if eq $desktop "lxde" }}
+      - task-lxde-desktop
+{{ else if eq $desktop "mate" }}
+      - task-mate-desktop
+{{ else if eq $desktop "cinnamon" }}
+      - task-cinnamon-desktop
+{{ else if eq $desktop "i3" }}
+      - i3
+      - xorg
+      - lightdm
+{{ else if eq $desktop "e17" }}
+      - e17
+      - xorg
+      - lightdm
+{{ else }}
+      - task-{{ $desktop }}-desktop
+{{ end }}
+{{ else if eq $distro_family "ubuntu" }}
+{{ if eq $desktop "all" }}
+      - ubuntu-desktop
+      - kubuntu-desktop
+      - xubuntu-desktop
+      - lubuntu-desktop
+      - ubuntu-mate-desktop
+      - ubuntu-budgie-desktop
+      - ubuntu-unity-desktop
+{{ else if eq $desktop "kde" }}
+      - kubuntu-desktop
+{{ else if eq $desktop "lxde" }}
+      - lubuntu-desktop
+{{ else if eq $desktop "xfce" }}
+      - xubuntu-desktop
+{{ else if eq $desktop "mate" }}
+      - ubuntu-mate-desktop
+{{ else if eq $desktop "gnome" }}
+      - ubuntu-desktop
+{{ else if eq $desktop "budgie" }}
+      - ubuntu-budgie-desktop
+{{ else if eq $desktop "unity" }}
+      - ubuntu-unity-desktop
+{{ else if eq $desktop "cinnamon" }}
+      - ubuntucinnamon-desktop
+{{ else if eq $desktop "i3" }}
+      - i3
+      - xorg
+      - lightdm
+{{ else }}
+      - {{ $desktop }}
+{{ end }}
+{{ else }}
+{{ if eq $desktop "all" }}
+      - task-xfce-desktop
+      - task-gnome-desktop
+{{ else }}
+      - task-{{ $desktop }}-desktop
+{{ end }}
 {{ end }}
 {{ end }}
 
-{{ if ne $toolset "none" }}
+{{ if and (ne $toolset "none") (eq $distro_family "kali") }}
   - description: "Install tool selection: {{ $toolset }}"
     action: apt
     recommends: true
     packages:
-      - ${pkg_prefix}${toolset}}
+      - kali-linux-{{ $toolset }}
 {{ end }}
 
 {{ if ne $packages "" }}

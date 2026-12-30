@@ -422,6 +422,9 @@ There is also a `rootfs` type: this is not an image.
 It's a Kali Linux root filesystem tree, without the kernel and the bootloader, and packed in a `.tar.gz` archive.
 The main use-case is to reuse it as input to build an OS image, and it's not meant to be used outside of the build system.
 
+- Detailed guide (EN): [DETAILED_SCRIPT_AND_VIRTUALIZATION_GUIDE_EN.md](DETAILED_SCRIPT_AND_VIRTUALIZATION_GUIDE_EN.md)
+- Guía detallada (ES): [GUIA_DETALLADA_SCRIPT_Y_VIRTUALIZACION_ES.md](GUIA_DETALLADA_SCRIPT_Y_VIRTUALIZACION_ES.md)
+
 ## Additional options
 
 These options extend the main build script:
@@ -437,6 +440,10 @@ These options extend the main build script:
 - `--health-check` — validate produced artifacts and checksums after build
 - `--config FILE` — load defaults from a simple `key: value` config file (default: `config.yaml`)
 - `--dry-run` — resolve and print configuration, then exit without building
+- `--list-targets` — list built-in distros/versions/desktops (Debian/Ubuntu incl. old/EOL, cybersec)
+- `--matrix` — build/dry-run one VM per version/desktop combination
+- `--all-versions` — expand all built-in versions for selected distro (use with --matrix)
+- `--all-desktops` — expand desktops (use with --matrix); use `-D all` for one image containing all desktops
 - `-V, --script-version` — print script version
 
 Example:

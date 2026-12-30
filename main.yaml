@@ -44,6 +44,18 @@ actions:
       timezone: {{ $timezone }}
       toolset: {{ $toolset }}
       username: {{ $username }}
+      distro: {{ $distro }}
+      distro_family: {{ $distro_family }}
+      keyring: {{ $keyring }}
+      pkg_prefix: {{ $pkg_prefix }}
+      components: {{ $components }}
+      core_packages: {{ $core_packages }}
+      kernel_package: {{ $kernel_package }}
+      flavor: {{ $flavor }}
+      apt_source_uri: {{ $apt_source_uri }}
+      apt_source_suite: {{ $apt_source_suite }}
+      apt_source_components: {{ $apt_source_components }}
+      apt_keyring_path: {{ $apt_keyring_path }}
 {{ end }}
 
 {{ if ne $variant "rootfs" }}
@@ -59,6 +71,13 @@ actions:
       uefi: {{ $uefi }}
       variant: {{ $variant }}
       zip: {{ $zip }}
+      distro: {{ $distro }}
+      distro_family: {{ $distro_family }}
+      kernel_package: {{ $kernel_package }}
+      apt_source_uri: {{ $apt_source_uri }}
+      apt_source_suite: {{ $apt_source_suite }}
+      apt_source_components: {{ $apt_source_components }}
+      apt_keyring_path: {{ $apt_keyring_path }}
 {{ else }}
   - description: "Pack {{ $rootfs }}.tar.gz"
     action: pack

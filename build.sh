@@ -66,6 +66,10 @@ DEFAULT_JSON_LOG="false"
 DEFAULT_HEALTH_CHECK="false"
 DEFAULT_CONFIG_FILE="config.yaml"
 DEFAULT_DRY_RUN="false"
+DEFAULT_LIST_TARGETS="false"
+DEFAULT_MATRIX="false"
+DEFAULT_ALL_VERSIONS="false"
+DEFAULT_ALL_DESKTOPS="false"
 SCRIPT_VERSION="1.0.0"
 
 ARCH="${ARCH:-$DEFAULT_ARCH}"
@@ -105,6 +109,10 @@ JSON_LOG="${JSON_LOG:-$DEFAULT_JSON_LOG}"
 HEALTH_CHECK="${HEALTH_CHECK:-$DEFAULT_HEALTH_CHECK}"
 CONFIG_FILE="${CONFIG_FILE:-$DEFAULT_CONFIG_FILE}"
 DRY_RUN="${DRY_RUN:-$DEFAULT_DRY_RUN}"
+LIST_TARGETS="${LIST_TARGETS:-$DEFAULT_LIST_TARGETS}"
+MATRIX="${MATRIX:-$DEFAULT_MATRIX}"
+ALL_VERSIONS="${ALL_VERSIONS:-$DEFAULT_ALL_VERSIONS}"
+ALL_DESKTOPS="${ALL_DESKTOPS:-$DEFAULT_ALL_DESKTOPS}"
 
 ## Apt caching proxies to auto-detect
 KNOWN_CACHING_PROXIES="\
@@ -115,12 +123,12 @@ DETECTED_CACHING_PROXY=
 ## Supported values
 SUPPORTED_ARCHITECTURES="amd64 arm64 i386"
 SUPPORTED_BRANCHES="kali-rolling kali-dev kali-last-snapshot"
-SUPPORTED_DESKTOPS="xfce e17 gnome i3 kde lxde mate none all"
+SUPPORTED_DESKTOPS="xfce e17 gnome i3 kde lxde mate cinnamon budgie unity none all"
 SUPPORTED_SWAP="partition file none"
-SUPPORTED_FORMATS="hyperv ova ovf qemu raw vagrant virtualbox vmware"
+SUPPORTED_FORMATS="hyperv ova ovf qemu raw vagrant virtualbox vmware proxmox"
 SUPPORTED_TOOLSETS="default everything headless large none"
 SUPPORTED_VARIANTS="generic hyperv qemu rootfs virtualbox vmware"
-SUPPORTED_DISTROS="kali debian ubuntu all"
+SUPPORTED_DISTROS="kali debian ubuntu parrot backbox all"
 
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
@@ -410,6 +418,8 @@ create_image() {
     -t arch:"${ARCH}" \
     -t branch:"${BRANCH}" \
     -t desktop:"${DESKTOP}" \
+    -t distro:"${DISTRO_ID:-${DISTRO}}" \
+    -t distro_family:"${DISTRO_FAMILY:-kali}" \
     -t format:"${FORMAT}" \
     -t hostname:"${KALI_HOSTNAME}" \
     -t imagename:"${OUT_FILENAME}" \
@@ -418,8 +428,16 @@ create_image() {
     -t keyboard:"${KEYBOARD}" \
     -t locale:"${LOCALE}" \
     -t mirror:"${BUILD_MIRROR}" \
-    -t keyring-file:"${KEYRING}" \
+    -t keyring:"${KEYRING}" \
     -t pkg_prefix:"${PKG_PREFIX}" \
+    -t components:"${COMPONENTS:-main contrib non-free non-free-firmware}" \
+    -t core_packages:"${CORE_PACKAGES:-}" \
+    -t kernel_package:"${KERNEL_PACKAGE:-linux-image-${ARCH}}" \
+    -t flavor:"${FLAVOR:-desktop}" \
+    -t apt_source_uri:"${APT_SOURCE_URI:-${BUILD_MIRROR%/}}" \
+    -t apt_source_suite:"${APT_SOURCE_SUITE:-${BRANCH}}" \
+    -t apt_source_components:"${APT_SOURCE_COMPONENTS:-${COMPONENTS:-main contrib non-free non-free-firmware}}" \
+    -t apt_keyring_path:"${APT_KEYRING_PATH:-/usr/share/keyrings/kali-archive-keyring.gpg}" \
     -t packages:"${PACKAGES}" \
     -t password:"${PASSWORD}" \
     -t rootfs:"${ROOTFS}" \
@@ -685,6 +703,81 @@ health_check() {
 
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
+
+## Built-in target catalogs (used by --list-targets / --all-versions / --all-desktops / --matrix)
+DEBIAN_VERSIONS_ALL="buzz rex bo hamm slink potato woody sarge etch lenny squeeze wheezy jessie stretch buster bullseye bookworm trixie forky sid oldoldstable oldstable stable testing unstable"
+UBUNTU_VERSIONS_ALL="warty hoary breezy dapper edgy feisty gutsy hardy intrepid jaunty karmic lucid maverick natty oneiric precise quantal raring saucy trusty utopic vivid wily xenial yakkety zesty artful bionic cosmic disco eoan focal groovy hirsute impish jammy kinetic lunar mantic noble oracular plucky questing devel"
+CYBERSEC_DISTROS_DEBIAN_UBUNTU="kali parrot backbox"
+DESKTOPS_COMMON="none xfce gnome kde lxde mate cinnamon i3 e17 budgie unity"
+UBUNTU_FLAVORS_ALL="ubuntu kubuntu xubuntu lubuntu ubuntu-mate ubuntu-budgie ubuntustudio edubuntu ubuntu-unity ubuntucinnamon ubuntu-kylin"
+
+list_targets() {
+  echo "Distros (built-in profiles): kali debian ubuntu parrot backbox (plus any generic Debian-derived ID with --mirror/--config)"
+  echo "Cybersecurity (Debian/Ubuntu-based built-in): ${CYBERSEC_DISTROS_DEBIAN_UBUNTU}"
+  echo "Debian versions/suites (including old/retired): ${DEBIAN_VERSIONS_ALL}"
+  echo "Ubuntu versions/suites (including old/retired): ${UBUNTU_VERSIONS_ALL}"
+  echo "Common desktops: ${DESKTOPS_COMMON}"
+  echo "Ubuntu flavors/metas (including unofficial/community): ${UBUNTU_FLAVORS_ALL}"
+  echo "Notes:"
+  echo " - Use -e debian -b <suite> for Debian versions."
+  echo " - Use -e ubuntu -b <suite> for Ubuntu versions."
+  echo " - Use -D all for a single image with all desktops (where packages exist)."
+  echo " - Use --all-desktops or --all-versions with --matrix to generate one VM per combination."
+}
+
+expand_versions() {
+  case "${DISTRO}" in
+    debian) echo "${DEBIAN_VERSIONS_ALL}" ;;
+    ubuntu) echo "${UBUNTU_VERSIONS_ALL}" ;;
+    kali)   echo "kali-rolling kali-dev kali-last-snapshot" ;;
+    parrot) echo "lory parrot rolling" ;;
+    backbox) echo "jammy noble focal" ;;
+    *) echo "${BRANCH}" ;;
+  esac
+}
+
+expand_desktops() {
+  if [ "${DISTRO_FAMILY:-}" = "ubuntu" ]; then
+    echo "gnome kde xfce lxde mate cinnamon budgie unity i3"
+  elif [ "${DISTRO_FAMILY:-}" = "debian" ]; then
+    echo "xfce gnome kde lxde mate cinnamon i3"
+  else
+    echo "xfce gnome kde lxde mate i3 e17"
+  fi
+}
+
+run_matrix() {
+  local versions desktops v d
+  if [ "${ALL_VERSIONS}" = "true" ]; then
+    versions="$(expand_versions)"
+  else
+    versions="${BRANCH}"
+  fi
+  if [ "${ALL_DESKTOPS}" = "true" ]; then
+    desktops="$(expand_desktops)"
+  else
+    desktops="${DESKTOP}"
+  fi
+  point "Matrix mode: one VM per version/desktop combination"
+  for v in ${versions}; do
+    for d in ${desktops}; do
+      point "Target: distro=${DISTRO} version=${v} desktop=${d} variant=${VARIANT} arch=${ARCH}"
+      if [ "${DRY_RUN}" = "true" ]; then
+        (
+          BRANCH="${v}"; DESKTOP="${d}"; VERSION=""; OUT_FILENAME=""
+          # re-resolve minimal naming only for display
+          echo "  -> would build ${DISTRO}-${v}-${d}-${VARIANT}-${ARCH}"
+        )
+      else
+        (
+          BRANCH="${v}"; DESKTOP="${d}"; VERSION=""; OUT_FILENAME=""
+          # Re-run by invoking self to keep logic consistent
+          "${BASH_SOURCE[0]}" -e "${DISTRO}" -b "${v}" -D "${d}" -a "${ARCH}" -v "${VARIANT}" -s "${SIZE}" -o "${OUT_DIR}" ${FORMAT:+-f "${FORMAT}"} ${ZIP:+-z} ${DRY_RUN:+--dry-run}
+        ) || warn "Matrix target failed: ${DISTRO} ${v} ${d}"
+      fi
+    done
+  done
+}
 ## Pre-scan for --config so config can be loaded before full arg parsing (CLI still overrides)
 _cli_config=""
 for (( _i=1; _i <= $#; _i++ )); do
@@ -757,7 +850,13 @@ while [ "${#}" -gt 0 ]; do
     --json-log)              JSON_LOG=true;                                            shift ;;
     --health-check)          HEALTH_CHECK=true;                                        shift ;;
     --config)                CONFIG_FILE="$( require_arg "${1}" "${2:-}" )"; shift 2 ;;
+    --components)            COMPONENTS="$( require_arg "${1}" "${2:-}" )"; shift 2 ;;
+    --keyring)               KEYRING="$( require_arg "${1}" "${2:-}" )"; shift 2 ;;
     --dry-run)               DRY_RUN=true;                                             shift ;;
+    --list-targets)          LIST_TARGETS=true;                                        shift ;;
+    --matrix)                MATRIX=true;                                              shift ;;
+    --all-versions)          ALL_VERSIONS=true;                                        shift ;;
+    --all-desktops)          ALL_DESKTOPS=true;                                        shift ;;
     -V|--script-version)     echo "kali-vm build.sh ${SCRIPT_VERSION}"; exit 0 ;;
     --)                    shift; _debos_args=("${@}"); break ;;
     *)                     fail "Unknown option: ${1}" ;;
@@ -779,6 +878,16 @@ SNAP="${SNAP:-false}"
 ## Defaults for action flags
 SYNC="${SYNC:-false}"
 PACKAGE="${PACKAGE:-false}"
+
+## Handle target listing / matrix mode early
+if [ "${LIST_TARGETS}" = "true" ]; then
+  list_targets
+  exit 0
+fi
+if [ "${MATRIX}" = "true" ]; then
+  run_matrix
+  exit 0
+fi
 
 ## Interactive mode: prompt for main build options (used with --interactive)
 if [ "${INTERACTIVE}" = "true" ]; then
@@ -871,42 +980,134 @@ esac
 ## Normalize OUT_DIR
 OUT_DIR="${OUT_DIR%/}"
 
-## Set mirror and keyring based on distro
-## 'all' means any Debian-derived distro, use defaults that work for most
-## Only auto-select mirror when user didn't provide a custom one
+## Resolve distro profile (family/mirror/keyring/suite/components/kernel/pkg naming)
+## Supports Kali, Debian, Ubuntu and common Debian/Ubuntu-based cybersec distros.
 _user_set_mirror="false"
 if [ -n "${BUILD_MIRROR:-}" ] && [ "${BUILD_MIRROR%/}" != "${DEFAULT_BUILD_MIRROR%/}" ]; then
   _user_set_mirror="true"
 fi
+_user_set_keyring="false"
+[ -n "${KEYRING:-}" ] && [ "${KEYRING}" != "${DEFAULT_KEYRING}" ] && _user_set_keyring="true"
+_user_set_components="false"
+[ -n "${COMPONENTS:-}" ] && _user_set_components="true"
+
+
+DISTRO_FAMILY=""
+DISTRO_ID="${DISTRO_ID:-${DISTRO}}"
+COMPONENTS="${COMPONENTS:-main contrib non-free non-free-firmware}"
+KERNEL_PACKAGE="${KERNEL_PACKAGE:-}"
+DESKTOP_PKG_PATTERN="${DESKTOP_PKG_PATTERN:-}"
+CORE_PACKAGES="${CORE_PACKAGES:-}"
+TOOLSET_PACKAGE="${TOOLSET_PACKAGE:-}"
+APT_SOURCE_URI="${APT_SOURCE_URI:-}"
+APT_SOURCE_SUITE="${APT_SOURCE_SUITE:-}"
+APT_SOURCE_COMPONENTS="${APT_SOURCE_COMPONENTS:-}"
+APT_KEYRING_PATH="${APT_KEYRING_PATH:-}"
+
 case "${DISTRO}" in
   kali)
+    DISTRO_FAMILY="kali"; DISTRO_ID="kali"
     [ "${_user_set_mirror}" = "true" ] || BUILD_MIRROR="http://http.kali.org/kali"
-    KEYRING="kali-archive-keyring.gpg"
+    [ "${_user_set_keyring}" = "true" ] || KEYRING="kali-archive-keyring.gpg"
+    PKG_PREFIX="kali-linux-"
+    [ "${_user_set_components}" = "true" ] || COMPONENTS="main contrib non-free non-free-firmware"
+    APT_SOURCE_URI="http://http.kali.org/kali/"
+    APT_SOURCE_SUITE="${BRANCH}"
+    APT_SOURCE_COMPONENTS="main contrib non-free non-free-firmware"
+    APT_KEYRING_PATH="/usr/share/keyrings/kali-archive-keyring.gpg"
     ;;
   debian)
-    [ "${_user_set_mirror}" = "true" ] || BUILD_MIRROR="http://http.debian.org/debian"
-    KEYRING="debian-archive-keyring.gpg"
+    DISTRO_FAMILY="debian"; DISTRO_ID="debian"
+    [ "${_user_set_mirror}" = "true" ] || BUILD_MIRROR="http://deb.debian.org/debian"
+    [ "${_user_set_keyring}" = "true" ] || KEYRING="debian-archive-keyring.gpg"
+    PKG_PREFIX=""
+    [ "${_user_set_components}" = "true" ] || COMPONENTS="main contrib non-free non-free-firmware"
+    APT_SOURCE_URI="http://deb.debian.org/debian"
+    APT_SOURCE_SUITE="${BRANCH}"
+    APT_SOURCE_COMPONENTS="main contrib non-free non-free-firmware"
+    APT_KEYRING_PATH="/usr/share/keyrings/debian-archive-keyring.gpg"
     ;;
   ubuntu)
+    DISTRO_FAMILY="ubuntu"; DISTRO_ID="ubuntu"
     [ "${_user_set_mirror}" = "true" ] || BUILD_MIRROR="http://archive.ubuntu.com/ubuntu"
-    KEYRING="ubuntu-archive-keyring.gpg"
+    [ "${_user_set_keyring}" = "true" ] || KEYRING="ubuntu-archive-keyring.gpg"
+    PKG_PREFIX=""
+    [ "${_user_set_components}" = "true" ] || COMPONENTS="main restricted universe multiverse"
+    APT_SOURCE_URI="http://archive.ubuntu.com/ubuntu"
+    APT_SOURCE_SUITE="${BRANCH}"
+    APT_SOURCE_COMPONENTS="main restricted universe multiverse"
+    APT_KEYRING_PATH="/usr/share/keyrings/ubuntu-archive-keyring.gpg"
+    ;;
+  parrot)
+    DISTRO_FAMILY="debian"; DISTRO_ID="parrot"
+    [ "${_user_set_mirror}" = "true" ] || BUILD_MIRROR="http://deb.parrot.sh/parrot"
+    [ "${_user_set_keyring}" = "true" ] || KEYRING="debian-archive-keyring.gpg"
+    PKG_PREFIX=""
+    [ "${_user_set_components}" = "true" ] || COMPONENTS="main contrib non-free non-free-firmware"
+    APT_SOURCE_URI="http://deb.parrot.sh/parrot"
+    APT_SOURCE_SUITE="${BRANCH:-lory}"
+    APT_SOURCE_COMPONENTS="main contrib non-free non-free-firmware"
+    APT_KEYRING_PATH="/usr/share/keyrings/debian-archive-keyring.gpg"
+    ;;
+  backbox)
+    DISTRO_FAMILY="ubuntu"; DISTRO_ID="backbox"
+    [ "${_user_set_mirror}" = "true" ] || BUILD_MIRROR="http://archive.ubuntu.com/ubuntu"
+    [ "${_user_set_keyring}" = "true" ] || KEYRING="ubuntu-archive-keyring.gpg"
+    PKG_PREFIX=""
+    [ "${_user_set_components}" = "true" ] || COMPONENTS="main restricted universe multiverse"
+    APT_SOURCE_URI="http://archive.ubuntu.com/ubuntu"
+    APT_SOURCE_SUITE="${BRANCH:-noble}"
+    APT_SOURCE_COMPONENTS="main restricted universe multiverse"
+    APT_KEYRING_PATH="/usr/share/keyrings/ubuntu-archive-keyring.gpg"
     ;;
   all)
+    DISTRO_FAMILY="debian"; DISTRO_ID="all"
     [ "${_user_set_mirror}" = "true" ] || BUILD_MIRROR="http://http.kali.org/kali"
-    KEYRING="kali-archive-keyring.gpg"
+    [ "${_user_set_keyring}" = "true" ] || KEYRING="kali-archive-keyring.gpg"
+    PKG_PREFIX="kali-linux-"
+    [ "${_user_set_components}" = "true" ] || COMPONENTS="main contrib non-free non-free-firmware"
+    ;;
+  *)
+    # Treat unknown as a Debian-derived generic profile (user supplies mirror/keyring/suite)
+    DISTRO_FAMILY="debian"; DISTRO_ID="${DISTRO}"
+    [ "${_user_set_mirror}" = "true" ] || BUILD_MIRROR="${BUILD_MIRROR:-http://deb.debian.org/debian}"
+    KEYRING="${KEYRING:-debian-archive-keyring.gpg}"
+    PKG_PREFIX="${PKG_PREFIX:-}"
     ;;
 esac
-BUILD_MIRROR="${BUILD_MIRROR%/}/"
-unset _user_set_mirror
 
-## Set package prefix based on distro
-## 'all' uses kali prefix as default since script is Kali-focused
-case "${DISTRO}" in
-  kali)   PKG_PREFIX="kali-linux-" ;;
-  debian) PKG_PREFIX="debian-" ;;
-  ubuntu) PKG_PREFIX="ubuntu-" ;;
-  all|*)    PKG_PREFIX="kali-linux-" ;;
-esac
+# Default kernel package by family/arch (can be overridden by profile)
+if [ -z "${KERNEL_PACKAGE}" ]; then
+  case "${DISTRO_FAMILY}" in
+    kali)   KERNEL_PACKAGE="linux-image-${ARCH}" ;;
+    debian) KERNEL_PACKAGE="linux-image-${ARCH}" ;;
+    ubuntu) KERNEL_PACKAGE="linux-image-generic" ;;
+    *)      KERNEL_PACKAGE="linux-image-${ARCH}" ;;
+  esac
+fi
+
+# Default desktop package selection behavior
+if [ -z "${DESKTOP_PKG_PATTERN}" ]; then
+  case "${DISTRO_FAMILY}" in
+    kali) DESKTOP_PKG_PATTERN="kali-linux-desktop-__DESKTOP__" ;;
+    debian) DESKTOP_PKG_PATTERN="task-__DESKTOP__-desktop" ;;
+    ubuntu) DESKTOP_PKG_PATTERN="__FLAVOR_DESKTOP__" ;;
+    *) DESKTOP_PKG_PATTERN="task-__DESKTOP__-desktop" ;;
+  esac
+fi
+
+# Core packages per family
+if [ -z "${CORE_PACKAGES}" ]; then
+  case "${DISTRO_FAMILY}" in
+    kali) CORE_PACKAGES="kali-linux-core,kali-linux-firmware" ;;
+    debian) CORE_PACKAGES="tasksel,ca-certificates" ;;
+    ubuntu) CORE_PACKAGES="ubuntu-minimal,ca-certificates" ;;
+    *) CORE_PACKAGES="ca-certificates" ;;
+  esac
+fi
+
+BUILD_MIRROR="${BUILD_MIRROR%/}/"
+unset _user_set_mirror _user_set_keyring _user_set_components
 
 ## Normalize TOOLSET: strip "kali-linux-" prefix if present
 TOOLSET="${TOOLSET#kali-linux-}"
@@ -932,37 +1133,32 @@ if [ -n "${ROOTFS}" ]; then
   VERSION="$( echo "${ROOTFS}" | sed -E "s/^rootfs-(.*)-${ARCH}\.tar\.gz$/\1/" )"   # Alt: VERSION="${ROOTFS#rootfs-}"; VERSION="${VERSION%-${ARCH}.tar.gz}"
 else
   ## Validate some options
-  in_list "${BRANCH}" "${SUPPORTED_BRANCHES}" \
-    || fail_invalid -b "${BRANCH}"
-
-  ## Accept 'all' as any Debian-derived distro, or validate against the list
-  if [ "${DISTRO}" = "all" ]; then
-    : # Accept any distro, will use default mirrors below
+  if [ "${DISTRO:-kali}" = "kali" ]; then
+    in_list "${BRANCH}" "${SUPPORTED_BRANCHES}" \
+      || fail_invalid -b "${BRANCH}"
   else
-    in_list "${DISTRO}" "${SUPPORTED_DISTROS}" \
-      || fail_invalid -e "${DISTRO}" "must be one of: ${SUPPORTED_DISTROS}"
+    [ -n "${BRANCH}" ] || fail_invalid -b "${BRANCH}" "suite/branch cannot be empty"
+  fi
+
+  ## Accept known distros; unknown values are allowed as generic Debian-derived IDs (user must provide mirror/suite as needed)
+  if [ "${DISTRO}" != "all" ] && ! in_list "${DISTRO}" "${SUPPORTED_DISTROS}"; then
+    warn "Unknown distro '${DISTRO}' - using generic Debian-derived profile (set --mirror/--config as needed)"
   fi
 
   ## Map Ubuntu flavor to desktop (before desktop validation)
   case "${FLAVOR}" in
-    kubuntu)
-      DESKTOP="kde"
-      ;;
-    xubuntu|ubuntu-lubuntu|ubuntu-lxde)
-      DESKTOP="lxde"
-      ;;
-    ubuntu-gnome|ubuntugnome)
-      DESKTOP="gnome"
-      ;;
-    ubuntu-mate|ubuntumate)
-      DESKTOP="mate"
-      ;;
-    all)
-      DESKTOP="all"
-      ;;
-    *)
-      # Keep original DESKTOP value if flavor not recognized
-      ;;
+    kubuntu) DESKTOP="kde" ;;
+    xubuntu) DESKTOP="xfce" ;;
+    lubuntu) DESKTOP="lxde" ;;
+    ubuntu-gnome|ubuntugnome) DESKTOP="gnome" ;;
+    ubuntu-mate|ubuntumate) DESKTOP="mate" ;;
+    ubuntu-budgie|ubuntubudgie) DESKTOP="budgie" ;;
+    ubuntu-unity|ubuntuunity) DESKTOP="unity" ;;
+    ubuntucinnamon) DESKTOP="cinnamon" ;;
+    ubuntustudio) DESKTOP="kde" ;;
+    edubuntu|ubuntu-kylin|ubuntukylin) DESKTOP="gnome" ;;
+    all) DESKTOP="all" ;;
+    *) ;; # Keep original DESKTOP value if flavor not recognized
   esac
 
   in_list "${DESKTOP}" "${SUPPORTED_DESKTOPS}" \
@@ -1068,7 +1264,7 @@ fi
 if [ "${VARIANT}" = "rootfs" ]; then
   OUT_FILENAME="${ROOTFS}.tar.gz"
 else
-  OUT_FILENAME="${DISTRO_PREFIX}-linux-${VERSION}-${VARIANT,,}-${ARCH,,}"
+  OUT_FILENAME="${DISTRO_PREFIX}-linux-${VERSION}-${VARIANT,,}-${DESKTOP,,}-${ARCH,,}"
 fi
 
 ## Validate options against the supported lists (both rootfs & image)
@@ -1144,11 +1340,11 @@ fi
 {
 if [ "${VARIANT}" = "rootfs" ]; then
   ## ${ROOTFS} is the output name here, not an input, so it cannot gate this
-  point "Building a Kali Linux $( b "${PROJECT} rootfs" ) for $( b "${ARCH}" ) architecture"
+  point "Building a ${DISTRO_ID:-${DISTRO}} $( b "${PROJECT} rootfs" ) for $( b "${ARCH}" ) architecture"
 elif [ -n "${ROOTFS}" ]; then
-  point "Building a Kali Linux $( b "${VARIANT} ${PROJECT} ${PLATFORM}" ) based on $( b "${ROOTFS}" )"
+  point "Building a ${DISTRO_ID:-${DISTRO}} $( b "${VARIANT} ${PROJECT} ${PLATFORM}" ) based on $( b "${ROOTFS}" )"
 else
-  point "Building a Kali Linux $( b "${VARIANT} ${PROJECT} ${PLATFORM}" ) for $( b "${ARCH}" ) architecture"
+  point "Building a ${DISTRO_ID:-${DISTRO}} $( b "${VARIANT} ${PROJECT} ${PLATFORM}" ) for $( b "${ARCH}" ) architecture"
 fi
 echo "# System:"
 point "Build environment is $( b "${_env}" )"
@@ -1299,7 +1495,7 @@ if [ "${PACKAGE}" = "true" ]; then
   point "Creating zip package: ${ZIP_NAME}"
   rm -f "${ZIP_NAME}"
   if command -v zip >/dev/null 2>&1; then
-    zip -r "${ZIP_NAME}" build.sh main.yaml rootfs.yaml image.yaml scripts/ overlays/ README.md README_ES.md GUIA_DIDACTICA_EN.md GUIA_DIDACTICA_ES.md LICENSE config.yaml 2>&1 | tail -3 \
+    zip -r "${ZIP_NAME}" build.sh main.yaml rootfs.yaml image.yaml scripts/ overlays/ README.md README_ES.md GUIA_DIDACTICA_EN.md GUIA_DIDACTICA_ES.md GUIA_DETALLADA_SCRIPT_Y_VIRTUALIZACION_ES.md DETAILED_SCRIPT_AND_VIRTUALIZATION_GUIDE_EN.md LICENSE config.yaml 2>&1 | tail -3 \
       || warn "Failed to create zip package"
   else
     warn "zip not found, skipping zip package"
@@ -1322,7 +1518,7 @@ Description: Kali Linux VM build script
  Build scripts and recipes for creating Kali Linux virtual machine images.
 EOF
 
-  cp build.sh main.yaml rootfs.yaml image.yaml README.md README_ES.md GUIA_DIDACTICA_EN.md GUIA_DIDACTICA_ES.md LICENSE "${PKG_DEST}/" 2>/dev/null || true
+  cp build.sh main.yaml rootfs.yaml image.yaml README.md README_ES.md GUIA_DIDACTICA_EN.md GUIA_DIDACTICA_ES.md GUIA_DETALLADA_SCRIPT_Y_VIRTUALIZACION_ES.md DETAILED_SCRIPT_AND_VIRTUALIZATION_GUIDE_EN.md LICENSE "${PKG_DEST}/" 2>/dev/null || true
   [ -f config.yaml ] && cp config.yaml "${PKG_DEST}/" || true
   cp -r scripts overlays "${PKG_DEST}/"
   chmod +x "${PKG_DEST}/build.sh" "${PKG_DEST}/build-in-container.sh" 2>/dev/null || true

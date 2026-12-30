@@ -209,7 +209,10 @@ Solo el formato `ova` define un contenedor: el resultado de la compilación es u
 
 Hay también un tipo `rootfs`: esto no es una imagen. Es un árbol de sistema de archivos de Kali Linux, sin el kernel y el arrancador, y empaquetado en un archivo `.tar.gz`. El caso de uso principal es reutilizarlo como entrada para compilar una imagen OS, y no está pensado para usarse fuera del sistema de compilación.
 
-### Opciones adicionales
+#- Guía detallada (ES): [GUIA_DETALLADA_SCRIPT_Y_VIRTUALIZACION_ES.md](GUIA_DETALLADA_SCRIPT_Y_VIRTUALIZACION_ES.md)
+- Detailed guide (EN): [DETAILED_SCRIPT_AND_VIRTUALIZATION_GUIDE_EN.md](DETAILED_SCRIPT_AND_VIRTUALIZATION_GUIDE_EN.md)
+
+## Opciones adicionales
 
 Estas opciones amplían el script principal:
 
@@ -224,6 +227,10 @@ Estas opciones amplían el script principal:
 - `--health-check` — valida los artefactos y checksums generados al finalizar
 - `--config FILE` — carga valores por defecto desde un archivo `clave: valor` (por defecto: `config.yaml`)
 - `--dry-run` — resuelve y muestra la configuración, luego sale sin construir
+- `--list-targets` — lista distros/versiones/escritorios integrados (Debian/Ubuntu incl. antiguas/EOL, cybersec)
+- `--matrix` — construye/dry-run una VM por combinación versión/escritorio
+- `--all-versions` — expande todas las versiones integradas de la distro (usar con --matrix)
+- `--all-desktops` — expande escritorios (usar con --matrix); usa `-D all` para una imagen con todos los escritorios
 - `-V, --script-version` — muestra la versión del script
 
 Ejemplo:

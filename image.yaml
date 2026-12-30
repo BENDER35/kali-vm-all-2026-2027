@@ -6,6 +6,13 @@
 {{- $uefi := .uefi }}
 {{- $variant := .variant }}
 {{- $zip := .zip }}
+{{- $distro := or .distro "kali" }}
+{{- $distro_family := or .distro_family "kali" }}
+{{- $kernel_package := or .kernel_package "linux-image-generic" }}
+{{- $apt_source_uri := or .apt_source_uri "http://http.kali.org/kali/" }}
+{{- $apt_source_suite := or .apt_source_suite "kali-rolling" }}
+{{- $apt_source_components := or .apt_source_components "main contrib non-free non-free-firmware" }}
+{{- $apt_keyring_path := or .apt_keyring_path "/usr/share/keyrings/kali-archive-keyring.gpg" }}
 
 {{- $swap := .swap }}
 {{- $swapsize := "1GB" }}
@@ -85,7 +92,7 @@ actions:
 {{ else }}
       - grub-pc
 {{ end }}
-      - linux-image-generic
+      - {{ $kernel_package }}
 
   - description: "Setup GRUB"
     action: run
@@ -115,10 +122,16 @@ actions:
     script: scripts/finish-install-{{ $variant }}.sh
 {{ end }}
 
-  - description: "Configure apt sources.list"
+  - description: "Configure system (finalize)"
     action: run
     chroot: true
-    script: scripts/finish-install.sh apt-sources debconf usergroups
+    script: scripts/finish-install.sh debconf usergroups
+{{ if eq $distro_family "kali" }}
+  - description: "Configure Kali apt sources"
+    action: run
+    chroot: true
+    script: scripts/finish-install.sh apt-sources
+{{ end }}
 
 {{ if eq $format "vagrant" }}
   - description: "Setting up Vagrant"
