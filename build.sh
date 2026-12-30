@@ -104,7 +104,7 @@ DETECTED_CACHING_PROXY=
 ## Supported values
 SUPPORTED_ARCHITECTURES="amd64"
 SUPPORTED_BRANCHES="kali-rolling kali-dev kali-last-snapshot"
-SUPPORTED_DESKTOPS="xfce e17 gnome i3 kde lxde mate none"
+SUPPORTED_DESKTOPS="xfce e17 gnome i3 kde lxde mate none all"
 SUPPORTED_SWAP="partition file none"
 SUPPORTED_FORMATS="hyperv ova ovf qemu raw vagrant virtualbox vmware"
 SUPPORTED_TOOLSETS="default everything headless large none"
@@ -162,6 +162,8 @@ ${PROJECT} options:
   -Z, --timezone TIMEZONE      Set timezone (default: $( b "${DEFAULT_TIMEZONE}" ))
   -e, --distro DISTRO        Distro family to build (default: $( b "${DEFAULT_DISTRO}" ))
                                 Supported: kali, debian, ubuntu
+  -g, --flavor FLAVOR        Ubuntu flavor to build (default: desktop)
+                                Supported: desktop, kubuntu, xubuntu, lubuntu, ubuntu-gnome, ubuntu-mate, all
 
   Use "same" as the value for -K/-L/-Z to inherit the host's current setting.
 
@@ -611,6 +613,7 @@ while [ "${#}" -gt 0 ]; do
     --flatpak)               FLATPAK=true;                                             shift ;;
     --snap)                  SNAP=true;                                                shift ;;
     -e|--distro)             require_arg "${1}" "${2:-}"; DISTRO="${2}";               shift 2 ;;
+    -g|--flavor)             require_arg "${1}" "${2:-}"; FLAVOR="${2}";               shift 2 ;;
     --)                    shift; _debos_args=("${@}"); break ;;
     *)                     fail "Unknown option: ${1}" ;;
   esac
@@ -748,6 +751,28 @@ else
 
   in_list "${DISTRO}" "${SUPPORTED_DISTROS}" \
     || fail_invalid -e "${DISTRO}" "must be one of: ${SUPPORTED_DISTROS}"
+
+  ## Map Ubuntu flavor to desktop (before desktop validation)
+  case "${FLAVOR}" in
+    kubuntu)
+      DESKTOP="kde"
+      ;;
+    xubuntu|ubuntu-lubuntu|ubuntu-lxde)
+      DESKTOP="lxde"
+      ;;
+    ubuntu-gnome|ubuntugnome)
+      DESKTOP="gnome"
+      ;;
+    ubuntu-mate|ubuntumate)
+      DESKTOP="mate"
+      ;;
+    all)
+      DESKTOP="all"
+      ;;
+    *)
+      # Keep original DESKTOP value if flavor not recognized
+      ;;
+  esac
 
   in_list "${DESKTOP}" "${SUPPORTED_DESKTOPS}" \
     || fail_invalid -D "${DESKTOP}"

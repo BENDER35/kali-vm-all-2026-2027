@@ -59,7 +59,15 @@ actions:
       - ${pkg_prefix}core
       - ${pkg_prefix}firmware
 {{ if ne $desktop "none" }}
+{{ if eq $desktop "all" }}
+      - ${pkg_prefix}kde
+      - ${pkg_prefix}gnome
+      - ${pkg_prefix}xfce
+      - ${pkg_prefix}lubuntu
+      - ${pkg_prefix}ubuntu
+{{ else }}
       - ${pkg_prefix}desktop-{{ $desktop }}
+{{ end }}
 {{ end }}
 
 {{ if ne $toolset "none" }}

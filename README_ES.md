@@ -139,6 +139,22 @@ $ ./build.sh -e debian -D gnome -v vmware
 $ ./build.sh -e ubuntu -D kde -v virtualbox
 ```
 
+### Compilar con sabor de Ubuntu
+
+```console
+$ ./build.sh -e ubuntu -g kubuntu   # KDE Plasma (Kubuntu)
+$ ./build.sh -e ubuntu -g xubuntu   # Xfce (Xubuntu)
+$ ./build.sh -e ubuntu -g lubuntu   # LXQt (Lubuntu)
+$ ./build.sh -e ubuntu -g all       # Todos los sabores de Ubuntu
+```
+
+### Compilar con todos los escritorios
+
+```console
+$ ./build.sh -e debian -D all       # Instala todos los escritorio
+$ ./build.sh -e ubuntu -D all       # Instala todos los escritorios en Ubuntu
+```
+
 ### Comprimir y añadir flatpak/snap
 
 ```console

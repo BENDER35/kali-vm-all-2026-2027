@@ -102,6 +102,22 @@ $ ./build.sh -e debian -D gnome -v virtualbox -s 60
 $ ./build.sh -e ubuntu -D kde -v qemu -s 50 -c -f 7z
 ```
 
+### Create a Ubuntu VM with a specific flavor
+
+```bash
+$ ./build.sh -e ubuntu -g kubuntu   # KDE Plasma (Kubuntu)
+$ ./build.sh -e ubuntu -g xubuntu   # Xfce (Xubuntu)
+$ ./build.sh -e ubuntu -g lubuntu   # LXQt (Lubuntu)
+$ ./build.sh -e ubuntu -g all       # All Ubuntu flavors
+```
+
+### Build with all desktops
+
+```bash
+$ ./build.sh -e debian -D all      # Install all desktops
+$ ./build.sh -e ubuntu -D all      # Install all desktops on Ubuntu
+```
+
 ### Add flatpak support to a build
 
 ```bash

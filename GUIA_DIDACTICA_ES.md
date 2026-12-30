@@ -102,6 +102,22 @@ $ ./build.sh -e debian -D gnome -v virtualbox -s 60
 $ ./build.sh -e ubuntu -D kde -v qemu -s 50 -c -f 7z
 ```
 
+### Crear una VM con sabor de Ubuntu
+
+```bash
+$ ./build.sh -e ubuntu -g kubuntu   # KDE Plasma (Kubuntu)
+$ ./build.sh -e ubuntu -g xubuntu   # Xfce (Xubuntu)
+$ ./build.sh -e ubuntu -g lubuntu   # LXQt (Lubuntu)
+$ ./build.sh -e ubuntu -g all       # Todos los sabores de Ubuntu
+```
+
+### Compilar con todos los escritorios
+
+```bash
+$ ./build.sh -e debian -D all      # Instala todos los escritorios
+$ ./build.sh -e ubuntu -D all      # Instala todos los escritorios en Ubuntu
+```
+
 ### Agregar soporte de flatpak a una compilación
 
 ```bash
